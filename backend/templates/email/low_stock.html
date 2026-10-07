@@ -1,0 +1,4 @@
+<h2 style="margin:0 0 12px;">Low stock: {{productTitle}}</h2>
+<p>Hi {{user.name}}, <strong>{{productTitle}}</strong> (SKU {{sku}}) just dropped to <strong>{{stock}}</strong> units in stock — at or below your threshold of {{threshold}}.</p>
+<p>Restock soon to avoid running out and turning away customers.</p>
+{{#if sellerPortalUrl}}<p style="margin:24px 0;"><a href="{{sellerPortalUrl}}/inventory" style="display:inline-block;background:#1d4ed8;color:#ffffff;text-decoration:none;font-weight:600;padding:12px 22px;border-radius:8px;">Update stock</a></p>{{/if}}

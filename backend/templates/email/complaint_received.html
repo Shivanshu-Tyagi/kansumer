@@ -1,0 +1,7 @@
+<h2 style="margin:0 0 12px;">We received your complaint</h2>
+<p>Hi {{user.name}}, your complaint for order <strong>{{order.orderNumber}}</strong> has been registered.</p>
+{{#if category}}<p><strong>Category:</strong> {{category}}</p>{{/if}}
+{{#if description}}<p><strong>Description:</strong> {{description}}</p>{{/if}}
+{{> order-items}}
+<p>The seller has been notified and will respond here soon.</p>
+{{#if storefrontUrl}}<p style="margin:24px 0;"><a href="{{storefrontUrl}}/complaints" style="display:inline-block;background:#1d4ed8;color:#ffffff;text-decoration:none;font-weight:600;padding:12px 22px;border-radius:8px;">View complaint</a></p>{{/if}}

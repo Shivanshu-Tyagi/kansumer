@@ -1,0 +1,5 @@
+<h2 style="margin:0 0 12px;">We received your return request</h2>
+<p>Hi {{user.name}}, your return request for order <strong>{{order.orderNumber}}</strong> has been registered.</p>
+{{#if reason}}<p><strong>Reason:</strong> {{reason}}</p>{{/if}}
+{{> order-items}}
+<p>Our team will review the request and get back to you with pickup details.</p>

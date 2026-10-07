@@ -1,0 +1,5 @@
+<h2 style="margin:0 0 12px;">Order {{order.orderNumber}} needs to ship now</h2>
+<p>Hi {{user.name}}, this order passed its dispatch deadline ({{dispatchDeadline}}) without being marked shipped.</p>
+{{> order-items}}
+<p>Please pack and dispatch it as soon as possible — repeated late dispatches affect your seller performance record.</p>
+{{#if sellerPortalUrl}}<p style="margin:24px 0;"><a href="{{sellerPortalUrl}}/orders" style="display:inline-block;background:#dc2626;color:#ffffff;text-decoration:none;font-weight:600;padding:12px 22px;border-radius:8px;">Ship this order</a></p>{{/if}}

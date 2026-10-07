@@ -1,0 +1,5 @@
+<h2 style="margin:0 0 12px;">Order {{order.orderNumber}} has been cancelled</h2>
+<p>Hi {{user.name}}, your order has been cancelled{{#if cancelledBy}} by {{cancelledBy}}{{/if}}.</p>
+{{#if order.isPaid}}<p>Any amount already paid will be refunded to your original payment method within 5-7 business days.</p>{{/if}}
+{{> order-items}}
+{{#if storefrontUrl}}<p style="margin:24px 0;"><a href="{{storefrontUrl}}" style="display:inline-block;background:#1d4ed8;color:#ffffff;text-decoration:none;font-weight:600;padding:12px 22px;border-radius:8px;">Continue shopping</a></p>{{/if}}

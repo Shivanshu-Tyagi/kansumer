@@ -1,0 +1,5 @@
+<h2 style="margin:0 0 12px;">Your return has been approved</h2>
+<p>Hi {{user.name}}, the seller has approved your return request for order <strong>{{order.orderNumber}}</strong>.</p>
+{{> order-items}}
+<p>We'll arrange a pickup for the item(s) shortly — you'll be notified once it's on its way back and once your refund is processed.</p>
+{{#if storefrontUrl}}<p style="margin:24px 0;"><a href="{{storefrontUrl}}/returns" style="display:inline-block;background:#1d4ed8;color:#ffffff;text-decoration:none;font-weight:600;padding:12px 22px;border-radius:8px;">Track your return</a></p>{{/if}}

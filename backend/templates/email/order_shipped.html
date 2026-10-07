@@ -1,0 +1,6 @@
+<h2 style="margin:0 0 12px;">Your order is on its way!</h2>
+<p>Hi {{user.name}}, order <strong>{{order.orderNumber}}</strong> has been shipped.</p>
+{{#if order.trackingId}}<p>Tracking ID: <strong>{{order.trackingId}}</strong></p>{{/if}}
+{{> order-items}}
+{{> shipping-address}}
+{{#if storefrontUrl}}<p style="margin:24px 0;"><a href="{{storefrontUrl}}/orders" style="display:inline-block;background:#1d4ed8;color:#ffffff;text-decoration:none;font-weight:600;padding:12px 22px;border-radius:8px;">Track my order</a></p>{{/if}}

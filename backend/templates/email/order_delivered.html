@@ -1,0 +1,5 @@
+<h2 style="margin:0 0 12px;">Your order has been delivered</h2>
+<p>Hi {{user.name}}, order <strong>{{order.orderNumber}}</strong> was delivered on {{order.deliveredAt}}.</p>
+{{> order-items}}
+<p>We hope you love your purchase. If something is not right, you can request a return from your orders page.</p>
+{{#if storefrontUrl}}<p style="margin:24px 0;"><a href="{{storefrontUrl}}/orders" style="display:inline-block;background:#1d4ed8;color:#ffffff;text-decoration:none;font-weight:600;padding:12px 22px;border-radius:8px;">View order</a></p>{{/if}}

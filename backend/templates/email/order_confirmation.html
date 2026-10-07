@@ -1,0 +1,7 @@
+<h2 style="margin:0 0 12px;">Thanks for your order, {{user.name}}!</h2>
+<p>We have received order <strong>{{order.orderNumber}}</strong> placed on {{order.date}}. Payment method: <strong>{{order.paymentMethodLabel}}</strong>.</p>
+{{> order-items}}
+{{> order-summary}}
+{{> shipping-address}}
+{{#if storefrontUrl}}<p style="margin:24px 0;"><a href="{{storefrontUrl}}/orders" style="display:inline-block;background:#1d4ed8;color:#ffffff;text-decoration:none;font-weight:600;padding:12px 22px;border-radius:8px;">View my orders</a></p>{{/if}}
+<p>We will email you again as soon as your order ships.</p>

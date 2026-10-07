@@ -1,0 +1,5 @@
+<h2 style="margin:0 0 12px;">Your refund has been processed</h2>
+<p>Hi {{user.name}}, we've processed a refund of <strong>₹{{amount}}</strong> for your return on order <strong>{{order.orderNumber}}</strong>.</p>
+{{> order-items}}
+<p>The amount will reflect in your original payment method within 5-7 business days.</p>
+{{#if storefrontUrl}}<p style="margin:24px 0;"><a href="{{storefrontUrl}}/orders" style="display:inline-block;background:#1d4ed8;color:#ffffff;text-decoration:none;font-weight:600;padding:12px 22px;border-radius:8px;">View order</a></p>{{/if}}

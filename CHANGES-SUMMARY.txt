@@ -1,0 +1,259 @@
+DUPERTECH MARKETPLACE - SUMMARY OF CHANGES
+============================================
+(Plain-language summary of everything done in this project so far)
+
+
+BACKGROUND
+----------
+This started as a regular e-commerce app and was turned into a multi-brand
+marketplace, where multiple sellers/brands sell through one platform, each
+seller manages their own store, and the platform takes a commission on every
+sale. After the marketplace was built, a full audit was done to find out what
+was actually working vs. broken vs. fake, and then a step-by-step plan was
+followed to fix the real problems. Below is what was done, in plain terms.
+
+
+PART 1 - BUILDING THE MARKETPLACE (before the audit)
+-----------------------------------------------------
+- Added the concept of a "Brand": one seller = one brand, and a brand must be
+  verified by an admin before it can sell anything.
+- Orders can now contain products from multiple sellers in one checkout. The
+  system splits one customer order into separate "seller orders" - one per
+  seller - so each seller only ever sees and manages their own part.
+- Added commission tracking: the platform takes a % cut of every sale. This
+  rate is locked in at the time of each order, so changing it later never
+  changes past orders.
+- Added a seller "settlement" system: money owed to sellers builds up in a
+  ledger, and admin runs a payout cycle every so often (14-day holdback by
+  default) to actually pay sellers.
+- Added Returns & Refunds: customer requests a return, seller approves or
+  rejects it, seller inspects the item when it comes back, and admin
+  processes the refund.
+- Added Complaints: customers can raise complaints tied to a specific order,
+  with a message thread between customer/seller/admin.
+- Added Coupons that a seller can fund themselves (discount comes out of
+  their own earnings, not the platform's).
+- Built matching screens for all of this across the Admin, Seller, and
+  Customer apps, and fixed a bunch of small real bugs found by actually
+  clicking through the apps (not just reading the code).
+
+
+PART 2 - FULL AUDIT (checking what's actually real)
+-----------------------------------------------------
+A thorough, evidence-based check was done across the whole project - backend,
+all 3 frontends, security, database design - to see what's genuinely working
+versus what only looks finished. Key findings:
+
+- No real payment gateway exists yet - only "Cash on Delivery" actually
+  works. This was flagged as the single biggest thing needed before real
+  customers can be charged.
+- Found a real bug: two customers buying the last item in stock at the same
+  time could BOTH succeed, causing overselling.
+- Found that settlement payouts could theoretically be paid out twice if two
+  admin actions happened at the same moment.
+- Found that Reviews (star ratings) were completely broken - the button
+  existed but didn't actually connect to anything real.
+- Security was checked in depth and came back strong overall - no serious
+  vulnerabilities found.
+- Found several smaller gaps: no way to manage seller warehouses after
+  signup, no working low-stock alerts, shipping status wasn't very detailed.
+
+This resulted in a step-by-step fix plan, done in phases (below).
+
+
+PHASE 1 - FIXING THE MOST CRITICAL BUGS
+-----------------------------------------
+- FIXED: The overselling bug. Now, if two people try to buy the last item at
+  the exact same time, only one of them can succeed - tested and confirmed
+  with real concurrent requests.
+- FIXED: Order creation is now "all or nothing" - if anything fails partway
+  through placing an order, nothing is left half-done.
+- ADDED: Protection against accidentally placing the same order twice (e.g.
+  if someone double-clicks "Place Order" or their internet hiccups and
+  retries).
+- FIXED: Made sure sellers can never be paid twice for the same sale, even if
+  two settlement runs happen at the same time by accident.
+- Along the way, also found and fixed two more related bugs: marking an order
+  "delivered" or "cancelled" twice at the same time could have caused
+  duplicate stock changes or duplicate payments - now fixed.
+
+
+PHASE 2 - SELLER WAREHOUSES & LOW STOCK ALERTS
+-------------------------------------------------
+- Sellers can now add/edit/manage their pickup warehouses at any time from
+  their own dashboard (before, this was only possible during initial signup).
+- Every order now remembers which of the seller's warehouses it should ship
+  from.
+- Added real low-stock alerts: sellers can set a "restock me at X units"
+  number per product, and get an email the moment an order pushes them below
+  it (without spamming - it only alerts once per dip, not on every order).
+- Sellers can see a real list of exactly which products are running low, not
+  just a number.
+
+
+PHASE 3 - REAL SHIPPING INTEGRATION
+---------------------------------------
+- Connected the app properly to the Shiprocket courier service: creating a
+  shipment now also books an actual courier and gets a tracking number
+  (this step was missing before - shipments were being "created" but never
+  actually picked up by anyone).
+- Added real tracking stages: Shipped, In Transit, Out for Delivery,
+  Delivered, Delivery Failed, Returned to Sender - instead of just
+  "Shipped -> Delivered".
+- Set up a system so Shiprocket can automatically tell us when a package's
+  status changes (a "webhook"), and made sure it's secure and can't be faked,
+  and won't get confused by duplicate or out-of-order updates.
+- Sellers can now pick which of their warehouses a specific order ships from,
+  and see the courier name, tracking number, and tracking link right on the
+  order.
+- Fixed a couple of bugs this uncovered along the way, including one where
+  the customer's order tracking page could never actually show "In Transit"
+  properly due to a text-matching mistake.
+
+
+PHASE 4 - RETURNS & REFUNDS HARDENING
+------------------------------------------
+- If a seller doesn't respond to a return request within 48 hours (admin can
+  change this), it's now flagged as "Overdue" so admin can see it and step
+  in.
+- Return pickups are now real too: when a seller approves a return, the app
+  tries to book an actual courier pickup from the customer, with tracking
+  stages (Pickup Scheduled -> Picked Up -> In Transit -> Received) instead of
+  just guessing.
+- Refunds now correctly update the original order too - if only one seller's
+  items in a multi-seller order get refunded, the order shows "Partially
+  Refunded"; once everyone's part is refunded, it shows fully "Refunded".
+- Admin can now "escalate" an overdue return to flag that they're personally
+  handling it.
+
+
+PHASE 5 - SELLER DISPATCH DEADLINES & PERFORMANCE TRACKING
+------------------------------------------------------------
+- Every order now gets a real "ship by" deadline for each seller, based on
+  what that seller agreed to when they signed up (2 days by default).
+- Added the app's first automatic background check: every hour, it scans for
+  any order a seller hasn't shipped by its deadline. The seller gets an email
+  every time this happens.
+- If a seller racks up repeated late dispatches (admin can set the exact
+  number, 3 by default), admin now gets an email alert too. If it keeps
+  happening past a second threshold (5 by default), the seller's account gets
+  marked "Flagged for Review" for admin to look into personally - nothing
+  happens automatically beyond that (no auto-suspension).
+- Sellers now see a live "Ship overdue" warning right on their order list and
+  order details the moment a deadline passes, not just after the hourly check
+  runs.
+- Added a real Seller Performance section to the seller dashboard: on-time
+  dispatch rate, cancellation rate, return rate, and complaint rate, all
+  calculated from their actual order history (not made-up numbers). If
+  flagged, they see a clear warning banner explaining why.
+- Admin's Seller Management page now shows how many sellers are currently
+  flagged, plus a warning icon next to any flagged seller's name.
+- Admin can adjust the two violation-count thresholds from Marketplace
+  Settings, same as every other business rule in this app.
+
+
+PHASE 6 - REVIEWS, WISHLIST, AND CLEANING UP FAKE DATA
+------------------------------------------------------------
+- Reviews now actually work, start to finish. A customer who has received a
+  delivered order can write a real review (star rating + comment). It goes
+  into a moderation queue first - admin approves or rejects it - and only
+  approved reviews count toward the product's star rating and show up
+  publicly. Before this, the "write a review" feature didn't exist anywhere
+  in the app, and every product just showed a fake "4.5 stars, 128 reviews"
+  no matter what.
+- Fixed the admin Reviews page, which was completely broken (it crashed
+  instantly every time anyone opened it, due to a coding mistake). Sellers
+  can now also see reviews left on their own products - that page existed
+  but was silently blocked from ever loading real data.
+- Wishlist is now a real, working feature. Customers can save products with a
+  heart button (on product cards and the product page), see a running count
+  in the top navigation, and view/manage everything from a new Wishlist page.
+  Before this, clicking the heart button did nothing but flash a message -
+  nothing was actually saved, and it reset the moment the page refreshed.
+- Removed leftover fake data: a random stock-photo lookup for category
+  images (replaced with each category's real product photo where available),
+  a fake "20% off" badge that showed on every product regardless of its real
+  price, and an unused file full of fake sample products/reviews that was
+  sitting in the code doing nothing.
+- Fixed several spots across the Admin and Seller dashboards where an error
+  (like a failed network request) would either show nothing at all - so an
+  admin approving or blocking a seller had no idea if it actually worked -
+  or, on the Seller dashboard, get stuck on a loading spinner forever with no
+  way to tell something had gone wrong. These all now show a clear message,
+  and admin's dashboard chart now shows real revenue data instead of a
+  hardcoded fake graph that never changed.
+
+
+PHASE 7 - GETTING READY FOR A REAL SERVER (NOT JUST A LAPTOP)
+------------------------------------------------------------
+- Product photo uploads can now optionally be stored in the cloud (Amazon
+  S3 or a compatible service) instead of only on the server's own hard
+  drive. This matters because on most real hosting setups, anything saved
+  to local disk gets wiped every time the app is updated or restarted -
+  before this, every uploaded photo would eventually vanish. This was
+  tested for real against a local stand-in cloud storage server, not just
+  written and assumed to work. Seller ID/verification documents still use
+  local storage for now - that part needs a more careful, security-focused
+  rework before it can move to the cloud too, and that's flagged as
+  follow-up work rather than skipped silently.
+- Added the ability to actually back up and restore the database with one
+  command each, and tested both directions for real (backed up the live
+  database, restored it into a blank copy, confirmed everything came back
+  correctly). There was no way to do this before.
+- Sped up several screens that were quietly doing more work than necessary
+  as data grows - a seller's product list, the admin user list, and order
+  history all now use proper database shortcuts (called "indexes") instead
+  of checking every single record one by one. Also found and fixed a
+  leftover technical mistake from an old version of the product search
+  feature that had gone unnoticed.
+- Added the paperwork needed to actually run this app on a real server:
+  standardized packaging (Docker) for all four parts of the app, plus an
+  alternative setup (PM2) for running it without Docker - complete with a
+  real mistake caught and fixed in the PM2 setup during testing. Also added
+  proper "shut down cleanly" behavior, so restarting or updating the app in
+  production won't cut off anyone in the middle of using it, and a more
+  thorough health check that can tell if the database connection has
+  actually dropped.
+- Fixed a real bug that would have broken every product photo the moment
+  this app was ever put on a real web address instead of a personal
+  computer: several screens had "localhost" (meaning "this exact computer")
+  hardcoded directly into the code as the only place to look for photos.
+
+
+PHASE 8 - AUTOMATED TESTS (SO BUGS GET CAUGHT AUTOMATICALLY, NOT BY HAND)
+------------------------------------------------------------
+- Until now, every single check in this whole project was done by hand -
+  typing test requests, clicking through the actual screens, checking the
+  database directly. That works, but someone has to redo all of it, by
+  hand, every single time something changes. Now there are two automated
+  test suites that do this instantly with one command each.
+- The first suite checks the backend's most important and highest-risk
+  logic - the kind of thing where a bug means real money or real stock
+  counts go wrong. It runs against a real copy of the database (a separate
+  test copy, never the real one), and tests things like: can two customers
+  accidentally both buy the very last item in stock at once (they can't,
+  correctly), does a seller ever get paid twice for the same sale (they
+  don't), and does a customer's review actually require a real completed
+  purchase (it does).
+- While writing these tests, one genuinely real bug was found and fixed:
+  under very specific rare timing, the very first couple of orders ever
+  placed on a brand new setup of this app could crash instead of
+  completing, because of how the marketplace's default settings row got
+  created. This is now fixed, and there's now a test that will catch it
+  immediately if it were ever to come back.
+- The second suite automates clicking through all three actual apps in a
+  real browser window - signing up, browsing, adding to a basket, checking
+  out, logging in as admin - the exact kind of manual checking done
+  throughout this whole project, except now it can be re-run any time with
+  one command instead of redone by hand. Several of these tests specifically
+  double-check that bugs fixed earlier (like the seller dashboard that used
+  to spin forever, or the admin reviews page that used to crash instantly)
+  never quietly come back.
+
+
+THINGS THAT STILL ARE NOT DONE YET (on purpose, for later)
+---------------------------------------------------------------
+- Real payment gateway (Razorpay/Stripe/etc.) - intentionally saved for
+  last, now that everything else is solid. This is the only phase left.
+
+This is next on the plan and hasn't been touched yet.

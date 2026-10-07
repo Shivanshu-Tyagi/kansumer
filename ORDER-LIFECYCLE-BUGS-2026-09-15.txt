@@ -1,0 +1,138 @@
+KANSUMER — Order Lifecycle Test Pass (2026-09-15)
+====================================================
+STATUS: All 6 bugs below were fixed the same day and re-verified live
+end-to-end (fresh Playwright run through the full buy->deliver flow again,
+plus a real `npm run build` on both the user and admin apps). See the "FIX"
+note under each item.
+
+What was tested: the full order lifecycle end-to-end in real browsers against
+the real dev backend/DB — customer signs up, browses, adds to basket, checks
+out with COD, seller receives the order, walks it through
+processing -> shipped -> in_transit -> out_for_delivery -> delivered, and the
+change is verified back on the customer side and cross-checked in the admin
+panel. Driven with a throwaway Playwright script (not part of e2e/), with
+every claim below confirmed against live screenshots, live console/network
+logs, and direct MongoDB queries — not guessed from reading code alone.
+
+Everything core to the flow WORKS: signup, add-to-basket, 3-step checkout,
+COD order placement, the order appearing for both customer and seller, all
+manual status transitions, the customer-side Order Timeline updating live,
+and payout math (subtotal / commission / payable) all computed correctly.
+"Create Shipment" (real Shiprocket booking) fails as expected in this
+environment (no Shiprocket credentials configured) — and does so gracefully,
+with a clear "Failed to create shipment" toast, no crash, no silent hang.
+That's correct/expected behavior here, not a bug.
+
+BUGS FOUND
+----------
+
+1. [HIGH] Admin Orders page "In Transit" stat card counts the wrong status
+   File: admin/src/app/pages/Orders.tsx:138
+   The "In Transit" KPI tile is wired to `orderStatus === 'shipped'`, not
+   `'in_transit'`. So an order that is genuinely `in_transit` is not counted
+   anywhere, while orders that are merely `shipped` are counted and labeled
+   "In Transit" — both mislabeled and miscounting.
+   Verified live: after walking a real order through to `in_transit`, the
+   admin Orders list showed a row with status in_transit, but the "In
+   Transit" card still read 0.
+   FIX: card now counts `['shipped','in_transit','out_for_delivery']`
+   (admin/src/app/pages/Orders.tsx:142) — that's the "goods are out of the
+   warehouse, not yet delivered" bucket the label actually promises.
+
+2. [MEDIUM] Admin Orders page was never updated for the granular shipment
+   statuses added later (in_transit / out_for_delivery / failed_delivery /
+   rto — see backend/README.md Phase 3).
+   File: admin/src/app/pages/Orders.tsx:27-37 (getStatusBadge), 156-173 (tabs)
+   - `getStatusBadge()` only has cases for pending/processing/shipped/
+     delivered/cancelled/returned. The four newer statuses fall through to
+     the default case and render as raw, unstyled snake_case text
+     ("in_transit", "out_for_delivery") instead of a proper badge like every
+     other status gets.
+   - The 5 filter tabs (All/Pending/Processing/Shipped/Delivered) have no
+     tab for any of the four newer statuses — orders in those states are
+     only reachable via "All".
+   Confirmed live via screenshot of the admin Orders table.
+   FIX: added badge cases for all four statuses plus a filter tab for each
+   (admin/src/app/pages/Orders.tsx) — 9 tabs total now (All/Pending/
+   Processing/Shipped/In Transit/Out for Delivery/Delivered/Failed
+   Delivery/RTO).
+
+3. [MEDIUM] Order reference shown to the customer is inconsistent across
+   pages, for the exact same order
+   Files: user/src/app/pages/OrderSuccessPage.tsx:39 vs
+          user/src/app/pages/OrderHistoryPage.tsx:115
+   OrderSuccessPage shows `orderId.slice(-12).toUpperCase()` right after
+   checkout (e.g. "#52D46995368C"), but OrderHistoryPage and the Track Order
+   page both show `.slice(-8).toUpperCase()` for the identical order (e.g.
+   "#6995368C"). A customer who screenshots their confirmation and then
+   looks at "My Orders" sees what looks like a different order number.
+   FIX: see #4 below — fixed together, by switching all three pages to the
+   real `order.orderNumber` instead of any truncated id.
+
+4. [MEDIUM] No shared order identifier between the customer view and the
+   seller/admin view
+   The customer only ever sees a truncated Mongo ObjectId as their "order
+   reference" (see #3). The seller and admin apps show a completely
+   different, separately-generated `orderNumber` (e.g.
+   "ORD-MU2U35AJ-YN5TAD"). Neither side displays the other's identifier
+   anywhere, so a customer support flow ("customer calls in with their order
+   reference") can't cross-reference to the seller/admin record without a
+   raw database lookup.
+   FIX: the customer app was never using the Order model's own `orderNumber`
+   field (it already exists, auto-generated, and is exactly what seller/
+   admin display) — it was inventing its own truncated-Mongo-id display
+   instead. Switched OrderHistoryPage.tsx, OrderTrackingPage.tsx and
+   OrderSuccessPage.tsx to show `order.orderNumber` (CheckoutPage.tsx now
+   passes it through router state to the success page, since that page only
+   ever had the raw id in its URL). All three pages — and seller/admin — now
+   show the identical reference for the same order, with the old truncated-
+   id logic kept only as a fallback for a direct/refreshed success-page
+   visit where the state is gone.
+
+5. [LOW] "Track Shipment" and "View Details" are two different buttons that
+   do the same thing
+   File: user/src/app/pages/OrderHistoryPage.tsx:156 and :162
+   Both buttons on each order card link to the identical route
+   (`/track-order/:id`) — there's no separate "details" view. One of the two
+   labels is dead weight / misleading.
+   FIX: collapsed to a single "Track Order" button, since the target page
+   already covers both tracking and full order details.
+
+6. [LOW] Order Timeline implies more history than is actually recorded
+   The customer Track Order page renders 5 timeline steps (Processing /
+   Shipped / In Transit / Out for Delivery / Delivered), styled as if each
+   were individually dated, but only the first step ("Processing") shows an
+   actual timestamp — the rest show no date. This is because SellerOrder
+   only stores current status + a single `updatedAt`, not a per-transition
+   history, so the UI is visually implying a level of audit detail the data
+   doesn't back up. Not broken, just a little dishonest.
+   FIX: the page already computes a real `deliveredAt` (from the
+   sellerOrders, used elsewhere on the same page for the "Delivered On"
+   summary tile) but never used it on the timeline itself. Now shown against
+   the "Delivered" step the same way "Processing" already shows
+   `order.createdAt` — no new data invented, just surfacing what was already
+   being fetched.
+
+NOT A BUG (checked, then ruled out — noting so it isn't re-flagged)
+---------------------------------------------------------------------
+- Order.paymentStatus stays 'pending' forever on COD orders, even after
+  delivery, and the admin Orders table shows "Payment: Pending" on every
+  single order regardless of status. This looked like a bug at first glance,
+  but it's deliberate and documented right in the schema
+  (backend/models/Order.js:69, comment above `paymentStatus`): with no real
+  payment gateway live yet (Phase 9, intentionally deferred), the codebase
+  makes no claim that cash was actually collected on delivery — 'pending'
+  is the honest state. Confirmed settlement/payout accrual does NOT depend
+  on this field (grepped services/settlementService.js and
+  services/sellerOrderService.js), so seller payouts are unaffected either
+  way. No action needed unless/until Phase 9 work begins.
+
+Test setup notes (for reproducing)
+-----------------------------------
+- Customer: fresh signup each run via /signup.
+- Seller: nisha@pureorigins.example.com (seeded via
+  backend/scripts/seedSampleData.js), product "Multivitamin Daily Capsules".
+- Admin: admin@example.com (seeded superadmin).
+- All 4 services running locally: backend :5050, user :3002, seller :3001,
+  admin :3003 (started at 3003 explicitly, since default admin dev script
+  targets :3000 which is occupied by an unrelated project on this machine).

@@ -1,0 +1,5 @@
+<h2 style="margin:0 0 12px;">New order {{order.orderNumber}}</h2>
+<p>Placed by <strong>{{user.name}}</strong> ({{user.email}}) on {{order.date}} · {{order.paymentMethodLabel}}</p>
+{{> order-items}}
+{{> order-summary}}
+{{#if adminUrl}}<p style="margin:24px 0;"><a href="{{adminUrl}}/orders" style="display:inline-block;background:#1d4ed8;color:#ffffff;text-decoration:none;font-weight:600;padding:12px 22px;border-radius:8px;">Open orders</a></p>{{/if}}

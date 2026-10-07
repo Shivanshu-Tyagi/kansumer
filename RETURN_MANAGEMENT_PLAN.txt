@@ -1,0 +1,349 @@
+FIX RETURN-REQUEST DEAD END + MAKE RETURNS VISIBLE END-TO-END
+================================================================
+
+CONTEXT
+-------
+Reported symptom: once a return request is raised on an order, the customer
+"can't raise a request" again, and the tracking timeline doesn't reflect
+what's happening with the return. The request also asked for the return flow
+to be properly bidirectional (customer <-> seller/admin) and for whatever's
+missing in return management to be identified and built.
+
+Deep investigation (two research passes, the second independently
+re-verifying every claim by reading the actual current source) found:
+
+- The backend already has a COMPLETE, CORRECT return/refund subsystem
+  (ReturnCase model, returnService, routes for customer/seller/admin), and
+  seller (Refunds.tsx) and admin (Returns.tsx) already have full working
+  UIs to act on returns (approve/reject, schedule pickup, mark received
+  with inspection, process refund, escalate). None of that needs to change.
+
+- The actual bug is entirely in the CUSTOMER APP: the "Request Return"
+  button is gated only on order.orderStatus === 'delivered', and that
+  computed status STAYS 'delivered' for the entire return lifecycle (it
+  only flips once the return is fully refunded). So the button never goes
+  away after a successful first request. A second click hits the backend's
+  (correct, intentional) dedup guard and gets a 400 - and that error is
+  written into the SAME Redux field the page uses to render a full-page
+  "Tracking Failed" crash screen, wiping out the whole order view instead
+  of showing a small message.
+
+- The tracking timeline is a hardcoded 5-step shipping progression with
+  zero awareness of returns - a return in progress, or a completed return,
+  shows nothing.
+
+- There is no customer-facing page to see a return's status at all, even
+  though the read API for it (GET /api/returns, GET /api/returns/:id)
+  already exists and already works.
+
+- Notifications are more broken than they first appeared: order_return_
+  requested has a template but is never called; return_approved /
+  return_rejected / refund_completed ARE called from returnService.js but
+  their templates were never registered (mailService.notify silently
+  no-ops on an unknown template key - confirmed by reading mailService.js
+  and the full template registry in templates/email/index.js, which has no
+  entries for those three keys). The two call sites (reviewReturn,
+  processRefund) also only pass { reason } / { amount } - not enough data
+  to fill a real order-context email. There is no seller-facing
+  notification of any kind when a new return request lands; sellers only
+  find out by visiting their Refunds page.
+
+- Zero test coverage exists for any part of the return lifecycle (no
+  backend/tests/returns.test.js; no e2e coverage).
+
+Decisions already made (confirmed with the user): sync stays
+REFETCH-ON-ACTION (no polling/websockets - matches how the rest of the app
+already works: each actor's own screen updates the moment their action
+completes; the other party sees it next time they load their page). Scope
+is the FULL BUILD-OUT: fix the crash bug, wire return status into the
+tracking timeline, add a customer-facing returns view, fire the missing
+notifications in both directions, and add test coverage.
+
+
+1. BACKEND
+----------
+
+1a. Let the order response carry a lightweight return summary
+
+Add a `returnCase` field onto each entry of order.sellerOrders in the
+customer-facing order payload, containing just enough for the frontend to
+gate the button and drive the timeline banner - not the full case detail
+(that's what the new dedicated returns view is for).
+
+- backend/services/returnService.js: export the existing withOverdueMany
+  (already computes isOverdue correctly per case - no need to duplicate
+  that math) by adding it to module.exports.
+- backend/services/orderService.js: add an async attachReturnCases(enriched)
+  helper that fetches
+  ReturnCase.find({ sellerOrder: { $in: soIds }, status: { $ne: 'rejected' } })
+    .select('sellerOrder status refundAmount').lean()
+  (deliberately excluding 'rejected' - a rejected case must not block
+  re-requesting, matching returnService.requestReturn's own dedup guard at
+  returnService.js:69), runs it through returnService.withOverdueMany, and
+  attaches each case to its matching sellerOrders[i].returnCase.
+- Call attachReturnCases only in the CUSTOMER-FACING read paths:
+  getOrderForViewer's customer branch (orderService.js:172-176) and
+  getUserOrders (orderService.js:465-466). Do NOT touch the seller/admin
+  branches of getOrderForViewer - they already have their own full-fidelity
+  return views.
+- orderService.requestReturn (orderService.js:576-582) already re-fetches
+  and re-enriches the order after creating the case(s) and returns that
+  single object (not the raw array) - this already gives the frontend a
+  correctly-shaped, _id-bearing payload. Just route it through
+  attachReturnCases too so the freshly-created case shows up immediately in
+  the same response, with no extra round trip.
+
+1b. Fix the three broken/incomplete notifications and add the missing one
+
+All four calls live in backend/services/returnService.js, matching the
+exact mailService.notifyAsync(key, { to, toName, data }) shape already used
+elsewhere (e.g. orderService.js:80-101's sendOrderPlacedEmails).
+
+- order_return_requested (template already exists,
+  templates/email/order_return_requested.html, registered in
+  templates/email/index.js:100-109) - currently never called. Add the call
+  in returnService.requestReturn, right after the eligibility check
+  (returnService.js:82-87), using mailService.orderContext(order, undefined)
+  for the order/items fields plus user/reason.
+- return_approved / return_rejected - referenced at returnService.js:207-211
+  but HAVE NO REGISTERED TEMPLATE (nothing in templates/email/index.js, no
+  .html files). Add both as new entries in the TEMPLATES array (customer
+  group), modeled directly on the order_cancelled entry
+  (templates/email/index.js:88-98) since it's the closest existing "status
+  changed, here's why" shape, and add return_approved.html /
+  return_rejected.html modeled on order_cancelled.html. Fix the call site's
+  data payload - it currently only passes { reason }; widen it to
+  { ...mailService.orderContext(returnCase.order, returnCase.sellerOrder.items),
+    user: {...}, reason }, matching how every other order-related email
+  builds its context.
+- refund_completed - same problem, referenced at returnService.js:352-356,
+  no registered template. Add it (customer group, modeled on
+  order_delivered.html's structure) and widen its call-site data the same
+  way, keeping the existing amount field.
+- To make mailService.orderContext(returnCase.order, ...) work in
+  reviewReturn/processRefund, widen the field selection in
+  loadDocForActor's .populate('order', 'orderNumber shippingAddress')
+  (returnService.js:100) to also include
+  "createdAt paymentMethod paymentStatus totalAmount discountAmount
+  couponCode shippingCost finalAmount" - purely additive, nothing currently
+  reads returnCase.order for anything narrower than this.
+- NEW: seller_return_requested - no seller-facing "you have a new return"
+  notification exists at all. Add a new template (seller group) modeled on
+  seller_new_order.html / its registry entry (templates/email/index.js:
+  167-177), and call it from returnService.requestReturn once per seller
+  whose sub-order actually got a case created, using
+  mailService.orderContext(order, so.items).
+
+1c. backend/tests/returns.test.js (new)
+
+Follow the existing style used by backend/tests/orders.test.js /
+settlement.test.js: no supertest/HTTP, call the service functions
+directly; use ./helpers/db for setup/teardown and ./helpers/factories for
+customer/seller/product creation, building Order+SellerOrder docs directly
+with status: 'delivered' / deliveredAt set (same approach settlement.test.js
+already uses) to get into a returnable state without needing real shipping.
+
+Scenarios:
+1. Eligible request creates a case; ineligible order (nothing delivered/
+   in-window) throws the exact 400 message.
+2. Dedup guard: a second requestReturn while a non-rejected case is open on
+   the same sub-order throws the same 400.
+3. Re-request after rejection succeeds and creates a new case (proves the
+   status: { $ne: 'rejected' } guard correctly excludes rejected cases).
+4. Full happy path: request -> reviewReturn(approved) -> markReceived(pass)
+   -> processRefund -> assert ReturnCase.status === 'refunded',
+   SellerOrder.status === 'returned', Order.paymentStatus rolled correctly,
+   and a SettlementLedgerEntry of type: 'refund' was posted.
+5. Reject path sets sellerDecision.rejectionReason; a rejected case can't be
+   advanced further.
+6. Inspection-fail gate: processRefund without override on a fail-inspected
+   case throws 400; with { override: true } it succeeds.
+7. escalateReturn sets escalatedAt/escalatedBy; non-admin actor throws 403.
+8. Unauthorized access (neither the case's customer, its seller, nor admin)
+   throws 404 (matches loadDocForActor's intentional 404-not-403
+   obfuscation).
+9. Multi-seller order where only one sub-order is eligible: exactly one
+   case created, no error; after that one refunds, Order.paymentStatus
+   becomes 'partially_refunded', not 'refunded'.
+
+
+2. CUSTOMER FRONTEND (user/src/app)
+------------------------------------
+
+2a. ordersSlice.js - stop return-request failures from crashing the page
+
+Add a dedicated returnError field, separate from the shared error the page
+uses for its full-page crash screen:
+
+  const initialState = { orders: [], currentOrder: null, trackingInfo: null,
+    loading: false, error: null, returnError: null };
+
+returnOrder.pending/fulfilled behave as today (fulfilled already correctly
+matches by _id - verified action.payload is a single enriched order, not an
+array, so no reducer-matching bug exists there). returnOrder.rejected
+writes to state.returnError, never state.error.
+
+2b. Fix button gating in OrderTrackingPage.tsx and OrderHistoryPage.tsx
+
+Both currently show "Request Return"/"Return Order" purely on
+order.orderStatus === 'delivered' (OrderTrackingPage.tsx:287,
+OrderHistoryPage.tsx:176). Add a small shared helper, e.g.
+user/src/app/utils/returnStatus.ts:
+
+  export const activeReturnCase = (order) =>
+    order?.sellerOrders?.find((so) => so.returnCase)?.returnCase ?? null;
+
+Gate the button on order.orderStatus === 'delivered' && !activeReturnCase(order).
+When a case exists instead, render a small status chip (label from the same
+map used in 2d) linking to the return's detail page - this removes the path
+that leads to a duplicate-request 400 in the first place, rather than just
+handling the error more gracefully.
+
+2c. Fix the error handling at the dispatch site - mirror CartPage.tsx's
+established pattern
+
+In both pages' OrderActionModal.onConfirm for the 'return' branch, replace
+the bare dispatch(returnOrder(...)) with:
+
+  try {
+    await dispatch(returnOrder({ id: activeModal.orderId, reason: reason || '' })).unwrap();
+    toast.success('Return request submitted');
+  } catch (err) {
+    toast.error(err || 'Could not submit return request');
+  }
+
+This is the direct fix for the crash: a failed return request now surfaces
+as a toast (same pattern CartPage.tsx's handleUpdateQuantity already uses),
+and never touches the state.orders.error the page's full-page crash branch
+reads. No change needed to OrderActionModal.tsx itself.
+
+2d. Show return status in the tracking timeline - a banner, not a new step
+
+The existing 5-step array models forward shipping progress only;
+EXCEPTION_STATUS (OrderTrackingPage.tsx:69-72) already establishes the
+right precedent - a post-delivery deviation (rto/failed_delivery) gets its
+own banner below the header rather than mutating the step list. Follow the
+same shape for returns:
+
+  const RETURN_STATUS_LABEL = {
+    requested: { label: 'Return Requested', description: 'Waiting for the seller to review your request.' },
+    approved: { label: 'Return Approved', description: 'Pickup is being arranged.' },
+    pickup_scheduled: { label: 'Pickup Scheduled', description: 'A courier will collect the item soon.' },
+    picked_up: { label: 'Item Picked Up', description: 'On its way back to the seller.' },
+    in_transit: { label: 'Return In Transit', description: 'The returned item is moving back to the seller.' },
+    received: { label: 'Return Received', description: 'The seller is inspecting the returned item.' },
+    refunded: { label: 'Refunded', description: 'Your refund has been processed.' },
+  };
+
+Render this banner (with a "View return details" link to the new detail
+route) whenever activeReturnCase(order) exists AND
+order.orderStatus !== 'returned'. Once orderStatus does flip to 'returned'
+(all sub-orders refunded), add a 'returned' entry to the existing
+EXCEPTION_STATUS map instead, so the terminal state goes through the
+mechanism that's already there rather than running two banners side by
+side.
+
+2e. New customer returns view: dedicated list + detail pages
+
+OrderTrackingPage.tsx is already dense, and a customer's returns naturally
+span multiple orders - a dedicated list page (mirroring OrderHistoryPage.tsx
+-> OrderTrackingPage.tsx's own list->detail structure, and directly
+analogous to admin/src/app/pages/Returns.tsx / seller/src/app/pages/
+Refunds.tsx) is the right shape. The tracking page's banner (2d) links out
+to it; it doesn't embed it.
+
+- user/src/app/services/api.js - add next to complaintsAPI (line 119):
+    export const returnsAPI = {
+      getMine: () => api.get('/returns'),
+      getById: (id) => api.get(`/returns/${id}`),
+    };
+  (Both endpoints already exist and already work - GET /api/returns ->
+  returnController.getMine, GET /api/returns/:id -> getOne - no backend
+  route changes needed here.)
+- user/src/app/store/returnsSlice.js (new) - read-only slice (customers
+  never mutate a return directly), same createAsyncThunk + extraReducers
+  convention as ordersSlice.js: fetchMyReturns and fetchReturnById, state
+  { items: [], current: null, loading: false, error: null }.
+- user/src/app/pages/ReturnsPage.tsx (new) - list of the customer's own
+  cases: order number/link, item(s), status badge (reuse the color/label
+  conventions from admin/src/app/pages/Returns.tsx's STATUS_BADGE map -
+  same lowercase-underscore status values), seller decision + rejection
+  reason if rejected, inspection result once received, refund amount/date
+  once refunded. Empty state, not a crash screen, when there are none yet.
+- user/src/app/pages/ReturnDetailsPage.tsx (new) - single case, rendered as
+  a data-driven vertical timeline off the real timestamp fields (createdAt
+  -> sellerDecision.decidedAt -> pickupScheduledAt -> pickedUpAt ->
+  receivedAt/inspectionResult -> refundedAt/refundAmount), not a
+  fixed-length array like the shipping timeline, since rejected
+  short-circuits the whole thing.
+
+2f. Routing + nav entry
+
+user/src/app/routes.tsx - add alongside the existing orders/
+track-order/:orderId routes (routes.tsx:35-36):
+  { path: 'returns', Component: ReturnsPage },
+  { path: 'returns/:id', Component: ReturnDetailsPage },
+
+user/src/app/components/Navbar.tsx - add a "Returns" entry next to the
+existing "Orders" entry (desktop dropdown + mobile menu), reusing the
+RotateCcw icon already used for returns elsewhere in this app
+(OrderTrackingPage.tsx).
+
+
+3. VERIFICATION
+----------------
+
+Backend:
+  cd backend && npx jest tests/returns.test.js
+  cd backend && npx jest tests/orders.test.js   # regression check -
+    enrichOrder/attachReturnCases change
+
+E2E - extend e2e/tests/user.spec.ts with a new
+test.describe('Customer: return and refund lifecycle', ...), staying inside
+the user Playwright project (per the existing Phase F2 precedent of mixing
+the page fixture for UI steps with the request fixture for direct API calls
+as seller/admin, rather than crossing origins):
+
+1. page: sign up, add KNOWN_PRODUCT_ID to cart, complete COD checkout (as
+   the existing first test already does) - capture the order id.
+2. request (seller token): PATCH /api/seller-orders/:id/status through
+   processing -> shipped -> delivered, bypassing real logistics.
+3. page (customer, on /track-order/:orderId): click "Request Return",
+   submit a reason -> assert the button/card is replaced by the "Return
+   Requested" banner (direct regression guard: it must not be possible to
+   click it a second time, and if the underlying request were retried, the
+   page must not show "Tracking Failed").
+4. request (seller token): PATCH /api/seller/returns/:id/review
+   (approved), then PATCH /api/seller/returns/:id/received (pass).
+5. request (admin token, reusing admin.spec.ts's existing admin
+   credentials): POST /api/returns/:id/refund.
+6. page: visit /returns/:id as the customer -> assert "Refunded" status and
+   refund amount are visible.
+
+Manual: walk seller (Refunds.tsx) -> admin (Returns.tsx) -> customer
+(ReturnsPage.tsx/ReturnDetailsPage.tsx) end to end, confirming each side's
+own screen updates immediately after its own action (refetch-on-action) and
+the other side sees it on next visit; check that all four emails
+(order_return_requested, seller_return_requested, return_approved/
+return_rejected, refund_completed) render correctly via the admin
+mail-template preview.
+
+
+FILES TOUCHED
+-------------
+- backend/services/returnService.js
+- backend/services/orderService.js
+- backend/templates/email/index.js (+ new return_approved.html,
+  return_rejected.html, refund_completed.html, seller_return_requested.html)
+- backend/tests/returns.test.js (new)
+- user/src/app/store/ordersSlice.js
+- user/src/app/store/returnsSlice.js (new)
+- user/src/app/services/api.js
+- user/src/app/pages/OrderTrackingPage.tsx
+- user/src/app/pages/OrderHistoryPage.tsx
+- user/src/app/pages/ReturnsPage.tsx (new)
+- user/src/app/pages/ReturnDetailsPage.tsx (new)
+- user/src/app/utils/returnStatus.ts (new)
+- user/src/app/routes.tsx
+- user/src/app/components/Navbar.tsx
+- e2e/tests/user.spec.ts

@@ -1,0 +1,93 @@
+# Local "production-like" stack: MongoDB (as a single-node replica set --
+# required for the transactions used in order creation and settlement, see
+# backend/README.md), the API, and all three built-and-served-by-nginx SPAs.
+#
+# Usage:
+#   cp backend/.env.example backend/.env   # then fill in real secrets
+#   docker compose up --build
+#
+# The three VITE_*_URL build args below must be a URL the *browser* can
+# reach (the user's own machine), not the Docker-internal service name —
+# Vite bakes them into the static JS at build time, and by the time that JS
+# runs it's executing in the visitor's browser, entirely outside this
+# compose network. http://localhost:5000/api is correct for viewing the
+# apps from the same machine running compose; change it to your real public
+# API origin for anything beyond local testing.
+services:
+  mongo:
+    image: mongo:7
+    command: ["--replSet", "rs0", "--bind_ip_all"]
+    volumes:
+      - mongo_data:/data/db
+    healthcheck:
+      test: echo 'db.runCommand("ping").ok' | mongosh --quiet
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  mongo-init:
+    image: mongo:7
+    depends_on:
+      mongo:
+        condition: service_healthy
+    restart: "no"
+    # rs.initiate() only succeeds once per replica set's lifetime — on every
+    # subsequent `compose up` it errors "already initialized", which this
+    # swallows so the container still exits 0 instead of looping forever.
+    entrypoint: >
+      mongosh --host mongo --eval
+      'try { rs.initiate({_id: "rs0", members: [{_id: 0, host: "mongo:27017"}]}) } catch (e) { print(e) }'
+
+  backend:
+    build: ./backend
+    env_file: ./backend/.env
+    environment:
+      # Overrides whatever MONGODB_URI is in .env — inside this network the
+      # database is only reachable at the service name "mongo", never
+      # localhost (that's the backend container's own loopback).
+      MONGODB_URI: mongodb://mongo:27017/ecommerce?replicaSet=rs0
+      CORS_ORIGIN: http://localhost:8080,http://localhost:8081,http://localhost:8082
+    ports:
+      - "5000:5000"
+    volumes:
+      # Local uploads survive a `compose down`/`up` without this becoming
+      # part of the image — still local-disk, not multi-instance-safe (see
+      # backend/services/storageService.js for the S3 alternative).
+      - backend_uploads:/app/uploads
+    depends_on:
+      mongo-init:
+        condition: service_completed_successfully
+
+  admin:
+    build:
+      context: ./admin
+      args:
+        VITE_API_URL: http://localhost:5000/api
+    ports:
+      - "8080:80"
+    depends_on:
+      - backend
+
+  seller:
+    build:
+      context: ./seller
+      args:
+        VITE_API_URL: http://localhost:5000/api
+    ports:
+      - "8081:80"
+    depends_on:
+      - backend
+
+  user:
+    build:
+      context: ./user
+      args:
+        VITE_API_BASE_URL: http://localhost:5000/api
+    ports:
+      - "8082:80"
+    depends_on:
+      - backend
+
+volumes:
+  mongo_data:
+  backend_uploads:

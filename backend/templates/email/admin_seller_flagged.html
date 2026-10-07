@@ -1,0 +1,4 @@
+<h2 style="margin:0 0 12px;">Seller flagged for review</h2>
+<p><strong>{{seller.name}}</strong>{{#if businessName}} ({{businessName}}){{/if}} has now missed the dispatch deadline on <strong>{{violationCount}}</strong> orders — this crosses the higher review threshold, and the seller has been automatically flagged in the admin panel.</p>
+<p>No account action (suspension, blocking) has been taken automatically — that decision is left to you.</p>
+{{#if adminUrl}}<p style="margin:24px 0;"><a href="{{adminUrl}}/sellers" style="display:inline-block;background:#dc2626;color:#ffffff;text-decoration:none;font-weight:600;padding:12px 22px;border-radius:8px;">Review this seller</a></p>{{/if}}

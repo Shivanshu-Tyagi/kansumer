@@ -1,0 +1,7 @@
+<h2 style="margin:0 0 12px;">New complaint: {{order.orderNumber}}</h2>
+<p>Hi {{user.name}}, a customer has raised a complaint on the following item(s):</p>
+{{> order-items}}
+{{#if category}}<p><strong>Category:</strong> {{category}}</p>{{/if}}
+{{#if description}}<p><strong>Description:</strong> {{description}}</p>{{/if}}
+<p>Please respond from your dashboard.</p>
+{{#if sellerPortalUrl}}<p style="margin:24px 0;"><a href="{{sellerPortalUrl}}/complaints" style="display:inline-block;background:#1d4ed8;color:#ffffff;text-decoration:none;font-weight:600;padding:12px 22px;border-radius:8px;">Respond</a></p>{{/if}}

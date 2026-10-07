@@ -1,0 +1,7 @@
+<h2 style="margin:0 0 12px;">New order received: {{order.orderNumber}}</h2>
+<p>Hi {{user.name}}, a customer has ordered the following items from your store on {{order.date}}:</p>
+{{> order-items}}
+<p><strong>Your earnings for this order: ₹{{sellerTotal}}</strong></p>
+{{> shipping-address}}
+<p>Please pack the order and mark it as <em>processing</em> from your dashboard.</p>
+{{#if sellerPortalUrl}}<p style="margin:24px 0;"><a href="{{sellerPortalUrl}}/orders" style="display:inline-block;background:#1d4ed8;color:#ffffff;text-decoration:none;font-weight:600;padding:12px 22px;border-radius:8px;">View order</a></p>{{/if}}

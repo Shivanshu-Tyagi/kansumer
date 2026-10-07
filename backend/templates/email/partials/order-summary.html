@@ -1,0 +1,6 @@
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="font-size:14px;margin-top:8px;">
+  <tr><td style="padding:4px 12px;color:#6b7280;">Subtotal</td><td align="right" style="padding:4px 12px;">₹{{order.totalAmount}}</td></tr>
+  {{#if order.discountAmount}}<tr><td style="padding:4px 12px;color:#6b7280;">Discount{{#if order.couponCode}} ({{order.couponCode}}){{/if}}</td><td align="right" style="padding:4px 12px;">-₹{{order.discountAmount}}</td></tr>{{/if}}
+  <tr><td style="padding:4px 12px;color:#6b7280;">Shipping</td><td align="right" style="padding:4px 12px;">₹{{order.shippingCost}}</td></tr>
+  <tr><td style="padding:8px 12px;font-weight:700;border-top:1px solid #e5e7eb;">Total</td><td align="right" style="padding:8px 12px;font-weight:700;border-top:1px solid #e5e7eb;">₹{{order.finalAmount}}</td></tr>
+</table>

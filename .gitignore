@@ -1,0 +1,26 @@
+# Real env files and any stray copies (.env.bak etc) - never commit secrets.
+# .env.example files are intentionally excluded from this pattern below.
+.env*
+!*.env.example
+node_modules
+admin/node_modules
+backend/node_modules
+seller/node_modules
+user/node_modules
+e2e/node_modules
+# Playwright run output (screenshots/traces on failure, HTML report)
+e2e/test-results/
+e2e/playwright-report/
+.idea
+.DS_Store
+*.log
+dist
+# Locally uploaded files - runtime data, not source. Move to cloud storage
+# (see backend/services/storageService.js) before removing local uploads
+# entirely; until then this keeps them out of the repo either way.
+backend/uploads/*
+!backend/uploads/.gitkeep
+# mongodump output from backend/scripts/backup.sh - a live DB snapshot has
+# no place in source control.
+backend/backups/
+backend/coverage/

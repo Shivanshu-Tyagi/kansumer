@@ -1,0 +1,8 @@
+<h2 style="margin:0 0 12px;">Seller application awaiting review</h2>
+<p><strong>{{seller.name}}</strong> ({{seller.email}}) has submitted their onboarding{{#if businessName}} for <strong>{{businessName}}</strong>{{/if}}.</p>
+<table role="presentation" cellpadding="0" cellspacing="0" style="font-size:14px;margin:12px 0;">
+  {{#if seller.phone}}<tr><td style="padding:4px 12px 4px 0;color:#6b7280;">Phone</td><td>{{seller.phone}}</td></tr>{{/if}}
+  {{#if businessType}}<tr><td style="padding:4px 12px 4px 0;color:#6b7280;">Business type</td><td>{{businessType}}</td></tr>{{/if}}
+  {{#if gstin}}<tr><td style="padding:4px 12px 4px 0;color:#6b7280;">GSTIN</td><td>{{gstin}}</td></tr>{{/if}}
+</table>
+{{#if adminUrl}}<p style="margin:24px 0;"><a href="{{adminUrl}}/sellers" style="display:inline-block;background:#1d4ed8;color:#ffffff;text-decoration:none;font-weight:600;padding:12px 22px;border-radius:8px;">Review in admin panel</a></p>{{/if}}
