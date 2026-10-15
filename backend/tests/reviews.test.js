@@ -22,8 +22,6 @@ const makeCustomerOrder = async (customer, product, status) => {
     seller: product.seller,
     items: [{ productId: product._id, productTitle: product.title, quantity: 1, price: product.price, total: product.price }],
     subtotal: product.price,
-    commissionPercent: 2,
-    commissionAmount: 0,
     payableAmount: product.price,
     status,
   });

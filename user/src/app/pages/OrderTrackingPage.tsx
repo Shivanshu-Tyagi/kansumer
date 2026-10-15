@@ -218,10 +218,21 @@ export const OrderTrackingPage = () => {
                         <p className="text-sm font-semibold text-[var(--foreground)]">₹{item.total?.toLocaleString()}</p>
                       </div>
                     ))}
-                    {so.trackingUrl && (
-                      <a href={so.trackingUrl} target="_blank" rel="noreferrer" className="text-sm font-semibold text-[var(--primary)] mt-1">
-                        Track shipment →
-                      </a>
+                    {(so.awb || so.courierName || so.shippedAt) && (
+                      <div className="mt-2 rounded-lg border border-[var(--border)] bg-[var(--secondary)]/50 p-4">
+                        <p className="text-xs font-bold uppercase tracking-wider text-[var(--muted-foreground)] mb-3">Shipment</p>
+                        <dl className="grid grid-cols-[96px_1fr] gap-x-3 gap-y-1.5 text-sm">
+                          {so.courierName && (<><dt className="text-[var(--muted-foreground)]">Courier</dt><dd className="font-medium">{so.courierName}</dd></>)}
+                          {so.awb && (<><dt className="text-[var(--muted-foreground)]">Tracking no.</dt><dd className="font-mono font-medium">{so.awb}</dd></>)}
+                          {so.shippedAt && (<><dt className="text-[var(--muted-foreground)]">Shipped</dt><dd className="font-medium">{new Date(so.shippedAt).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })}</dd></>)}
+                          {so.deliveredAt && (<><dt className="text-[var(--muted-foreground)]">Delivered</dt><dd className="font-medium">{new Date(so.deliveredAt).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })}</dd></>)}
+                        </dl>
+                        {so.trackingUrl && (
+                          <a href={so.trackingUrl} target="_blank" rel="noreferrer" className="inline-block text-sm font-semibold text-[var(--primary)] mt-3">
+                            Track shipment →
+                          </a>
+                        )}
+                      </div>
                     )}
                   </div>
                 </div>
@@ -378,13 +389,16 @@ export const OrderTrackingPage = () => {
                         onChange={(e) => setComplaintDescription(e.target.value)}
                         className="min-h-[100px] rounded-xl border-[var(--border)]"
                     />
+                    {complaintDescription.trim().length < 10 && (
+                        <p className="text-xs text-[var(--muted-foreground)]">Please add a little more detail so the seller can help — at least 10 characters.</p>
+                    )}
                 </div>
                 <DialogFooter className="flex gap-3 sm:gap-0">
                     <Button variant="ghost" onClick={() => setComplaintOpen(false)} className="rounded-xl font-bold h-12 px-6">
                         Cancel
                     </Button>
                     <Button
-                        disabled={submittingComplaint || !complaintSellerOrderId || !complaintDescription.trim()}
+                        disabled={submittingComplaint || !complaintSellerOrderId || complaintDescription.trim().length < 10}
                         onClick={async () => {
                             setSubmittingComplaint(true);
                             try {

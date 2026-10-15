@@ -92,7 +92,7 @@ export function Profile() {
 
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
         <div className="lg:col-span-1 space-y-6">
-          <Card className="border-gray-200 shadow-sm overflow-hidden">
+          <Card className="gap-0 border-gray-200 shadow-sm overflow-hidden">
             <CardContent className="p-8 flex flex-col items-center text-center">
               <div className="h-20 w-20 rounded-full bg-blue-50 border-4 border-white shadow-md flex items-center justify-center text-blue-600 text-2xl font-bold mb-4">
                 {profile.name.charAt(0).toUpperCase() || 'A'}
@@ -105,7 +105,7 @@ export function Profile() {
             </CardContent>
           </Card>
 
-          <Card className="border-none bg-blue-600 shadow-lg shadow-blue-200">
+          <Card className="gap-0 border-none bg-blue-600 shadow-lg shadow-blue-200">
             <CardContent className="p-6">
               <div className="flex items-center gap-3 mb-3 text-white">
                   <Shield className="h-5 w-5 opacity-90" />
@@ -119,7 +119,7 @@ export function Profile() {
         </div>
 
         <div className="lg:col-span-2">
-          <Card className="border-gray-200 shadow-sm">
+          <Card className="gap-0 border-gray-200 shadow-sm">
             <CardHeader className="border-b border-gray-100 bg-gray-50/30">
               <CardTitle className="text-base font-semibold">Account Information</CardTitle>
               <CardDescription>Update your personal details and contact information.</CardDescription>

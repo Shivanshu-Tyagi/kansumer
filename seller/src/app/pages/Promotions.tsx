@@ -1,5 +1,6 @@
 import React from 'react';
 import { useDispatch, useSelector } from 'react-redux';
+import { SortHead, useSort } from '../components/SortHeader';
 import { AppDispatch, RootState } from '../store';
 import { fetchCoupons, createCoupon, toggleCoupon, deleteCoupon } from '../store/slices/couponsSlice';
 import { Card, CardContent, CardHeader, CardTitle } from '../components/ui/card';
@@ -46,6 +47,13 @@ const emptyForm = {
 export function Promotions() {
   const dispatch = useDispatch<AppDispatch>();
   const { items: coupons, loading } = useSelector((state: RootState) => state.coupons);
+  const couponSort = useSort(coupons, {
+    code: (c: any) => c.code,
+    discount: (c: any) => c.discountValue,
+    usage: (c: any) => (c.usageLimit ? c.usedCount / c.usageLimit : 0),
+    expires: (c: any) => new Date(c.expiresAt).getTime(),
+    active: (c: any) => (c.isActive ? 1 : 0),
+  }, { discount: 'desc', usage: 'desc', active: 'desc' });
   const [open, setOpen] = React.useState(false);
   const [submitting, setSubmitting] = React.useState(false);
   const [formData, setFormData] = React.useState(emptyForm);
@@ -106,8 +114,8 @@ export function Promotions() {
         <div>
           <h1 className="text-3xl font-semibold mb-2">Promotions</h1>
           <p className="text-muted-foreground">
-            Coupons you fund yourself — the discount reduces only your own payable at checkout, never the
-            platform's commission or other brands' orders.
+            Coupons you fund yourself — the discount reduces only your own payable at checkout, never
+            other brands' orders.
           </p>
         </div>
         <Button className="shrink-0" onClick={() => setOpen(true)}>
@@ -283,16 +291,16 @@ export function Promotions() {
               <Table>
                 <TableHeader>
                   <TableRow className="bg-secondary/50 hover:bg-secondary/50 border-border">
-                    <TableHead className="font-semibold py-4">Code</TableHead>
-                    <TableHead className="font-semibold">Discount</TableHead>
-                    <TableHead className="font-semibold">Usage</TableHead>
-                    <TableHead className="font-semibold">Expires</TableHead>
-                    <TableHead className="font-semibold">Active</TableHead>
+                    <SortHead label="Code" sortKey="code" sort={couponSort.sort} onSort={couponSort.toggle} className="font-semibold py-4" />
+                    <SortHead label="Discount" sortKey="discount" sort={couponSort.sort} onSort={couponSort.toggle} className="font-semibold" />
+                    <SortHead label="Usage" sortKey="usage" sort={couponSort.sort} onSort={couponSort.toggle} className="font-semibold" />
+                    <SortHead label="Expires" sortKey="expires" sort={couponSort.sort} onSort={couponSort.toggle} className="font-semibold" />
+                    <SortHead label="Active" sortKey="active" sort={couponSort.sort} onSort={couponSort.toggle} className="font-semibold" />
                     <TableHead className="font-semibold text-right">Actions</TableHead>
                   </TableRow>
                 </TableHeader>
                 <TableBody>
-                  {coupons.map((coupon) => (
+                  {couponSort.rows.map((coupon) => (
                     <TableRow key={coupon._id} className="hover:bg-secondary/50 border-border">
                       <TableCell className="font-mono font-semibold text-foreground">{coupon.code}</TableCell>
                       <TableCell className="text-sm text-muted-foreground">

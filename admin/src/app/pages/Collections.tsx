@@ -1,40 +1,25 @@
+import { SortHead, useSort } from '../components/SortHeader';
 import { useState, useEffect, useCallback } from 'react';
 import { useSelector, useDispatch } from 'react-redux';
 import { RootState, AppDispatch } from '../store';
-import {
-  fetchCollections,
-  createCollectionThunk,
-  updateCollectionThunk,
-  deleteCollectionThunk,
-  reorderCollectionsThunk,
-  Collection,
-  CollectionEntityType,
-  CollectionType,
-} from '../store/slices/collectionSlice';
+import { fetchCollections, createCollectionThunk, updateCollectionThunk, deleteCollectionThunk, reorderCollectionsThunk, Collection, CollectionEntityType, CollectionType } from '../store/slices/collectionSlice';
 import { productAPI, brandAPI } from '../services/api';
-import {
-  Plus, Edit2, Trash2, LayoutGrid, Loader2, ArrowUp, ArrowDown, X, Search,
-} from 'lucide-react';
+import { Plus, Trash2, LayoutGrid, ArrowUp, ArrowDown, X, Search } from 'lucide-react';
 import { Button } from '../components/ui/button';
 import { Input } from '../components/ui/input';
 import { Label } from '../components/ui/label';
 import { Switch } from '../components/ui/switch';
 import { Checkbox } from '../components/ui/checkbox';
 import { Badge } from '../components/ui/badge';
-import {
-  Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter,
-} from '../components/ui/dialog';
-import {
-  Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
-} from '../components/ui/select';
-import {
-  Table, TableBody, TableCell, TableHead, TableHeader, TableRow,
-} from '../components/ui/table';
-import { Card, CardContent, CardHeader, CardTitle } from '../components/ui/card';
+import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from '../components/ui/dialog';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../components/ui/select';
 import { Popover, PopoverContent, PopoverTrigger } from '../components/ui/popover';
-import {
-  Command, CommandInput, CommandList, CommandEmpty, CommandGroup, CommandItem,
-} from '../components/ui/command';
+import { Command, CommandInput, CommandList, CommandEmpty, CommandGroup, CommandItem } from '../components/ui/command';
+import { StatTiles } from '../components/StatTiles';
+import { DotLabel } from '../components/DotLabel';
+import { Skeleton } from '../components/ui/skeleton';
+import { useScreenStats } from '../hooks/useScreenStats';
+import { LayoutGrid as StatLayoutGrid, Eye as StatEye, EyeOff as StatEyeOff, Wand2 as StatWand2 } from 'lucide-react';
 
 interface PickerEntity {
   _id: string;
@@ -172,6 +157,7 @@ const emptyForm = {
 export function Collections() {
   const dispatch = useDispatch<AppDispatch>();
   const { collections, loading } = useSelector((state: RootState) => state.collection);
+  const stats = useScreenStats<{ total: number; active: number; inactive: number; ruleBased: number }>('admin', 'collections', collections);
   const [isDialogOpen, setIsDialogOpen] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [formData, setFormData] = useState(emptyForm);
@@ -244,6 +230,14 @@ export function Collections() {
   };
 
   const sorted = [...collections].sort((a, b) => a.displayOrder - b.displayOrder);
+  // What the table shows. `sorted` stays the homepage order that the arrows edit; a header sort is only a view of it.
+  const view = useSort(sorted, {
+    order: (c: any) => c.displayOrder,
+    name: (c: any) => c.name,
+    contents: (c: any) => `${c.entityType}|${c.type}|${c.entityType === 'product' ? c.products?.length : c.brands?.length}`,
+    status: (c: any) => (c.isActive ? 1 : 0),
+  }, { status: 'desc' });
+  const canReorder = !view.sort || (view.sort.key === 'order' && view.sort.dir === 'asc');
 
   const move = (index: number, direction: -1 | 1) => {
     const target = index + direction;
@@ -255,113 +249,81 @@ export function Collections() {
 
   return (
     <div className="space-y-6">
-      <div className="flex justify-between items-center">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-semibold text-gray-900">Collections</h1>
-          <p className="text-sm text-gray-500 mt-1">
-            Manage homepage sections — order, activate, and configure what each one shows, without a deploy.
-          </p>
+          <h1 className="text-2xl font-semibold tracking-tight">Collections</h1>
+          <p className="text-sm text-muted-foreground mt-1">The sections on the storefront homepage. Use the arrows to set their order; changes show straight away.</p>
         </div>
-        <Button onClick={openCreate} className="flex items-center gap-2">
-          <Plus className="h-4 w-4" /> New Collection
-        </Button>
+        <Button onClick={openCreate}><Plus className="h-4 w-4 mr-2" />New collection</Button>
       </div>
 
-      <Card className="border-gray-200 shadow-sm overflow-hidden">
-        <CardHeader className="border-b border-gray-100 bg-gray-50/30">
-          <div className="flex items-center justify-between">
-            <CardTitle className="text-base font-semibold flex items-center gap-2">
-              <LayoutGrid className="h-4 w-4 text-blue-600" />
-              Homepage Sections
-            </CardTitle>
-            {loading && (
-              <div className="flex items-center gap-2 text-blue-600 text-sm font-medium">
-                <Loader2 className="h-4 w-4 animate-spin" /> Loading...
-              </div>
-            )}
-          </div>
-        </CardHeader>
-        <CardContent className="p-0">
-          <Table>
-            <TableHeader>
-              <TableRow className="bg-gray-50/50 hover:bg-gray-50/50 border-gray-100">
-                <TableHead className="font-semibold py-4">Order</TableHead>
-                <TableHead className="font-semibold">Name</TableHead>
-                <TableHead className="font-semibold">Shows</TableHead>
-                <TableHead className="font-semibold">Source</TableHead>
-                <TableHead className="font-semibold">Status</TableHead>
-                <TableHead className="font-semibold text-right">Actions</TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {sorted.map((collection, index) => (
-                <TableRow key={collection._id} className="hover:bg-gray-50/50 transition-colors border-gray-100">
-                  <TableCell className="py-4">
-                    <div className="flex flex-col gap-1">
-                      <button
-                        type="button"
-                        disabled={index === 0}
-                        onClick={() => move(index, -1)}
-                        className="text-gray-400 hover:text-gray-900 disabled:opacity-30"
-                      >
-                        <ArrowUp className="h-3.5 w-3.5" />
-                      </button>
-                      <button
-                        type="button"
-                        disabled={index === sorted.length - 1}
-                        onClick={() => move(index, 1)}
-                        className="text-gray-400 hover:text-gray-900 disabled:opacity-30"
-                      >
-                        <ArrowDown className="h-3.5 w-3.5" />
-                      </button>
-                    </div>
-                  </TableCell>
-                  <TableCell>
-                    <p className="font-semibold text-gray-900">{collection.name}</p>
-                    {collection.description && (
-                      <p className="text-xs text-gray-500 max-w-xs truncate">{collection.description}</p>
-                    )}
-                  </TableCell>
-                  <TableCell className="text-sm text-gray-600 capitalize">{collection.entityType}s</TableCell>
-                  <TableCell className="text-sm text-gray-600">
-                    {collection.type === 'manual'
-                      ? `${collection.entityType === 'product' ? collection.products.length : collection.brands.length} hand-picked`
-                      : 'Rule-based'}
-                  </TableCell>
-                  <TableCell>
-                    <Badge variant={collection.isActive ? 'default' : 'secondary'} className="rounded-full px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider">
-                      {collection.isActive ? 'Active' : 'Inactive'}
-                    </Badge>
-                  </TableCell>
-                  <TableCell className="text-right">
-                    <div className="flex gap-2 justify-end">
-                      <Button size="sm" variant="outline" onClick={() => openEdit(collection)} className="h-8 gap-1.5">
-                        <Edit2 className="h-3.5 w-3.5" /> Edit
-                      </Button>
-                      <Button
-                        size="sm"
-                        variant="outline"
-                        onClick={() => handleDelete(collection._id)}
-                        className="h-8 gap-1.5 text-red-600 border-red-200 hover:bg-red-50"
-                      >
-                        <Trash2 className="h-3.5 w-3.5" />
-                      </Button>
-                    </div>
-                  </TableCell>
-                </TableRow>
+      <StatTiles
+        tiles={[
+          { label: 'Collections', value: stats?.total, hint: 'Homepage sections', icon: StatLayoutGrid, tone: 'neutral' },
+          { label: 'Active', value: stats?.active, hint: 'Showing on the storefront', icon: StatEye, tone: 'success' },
+          { label: 'Inactive', value: stats?.inactive, hint: 'Hidden from customers', icon: StatEyeOff, tone: 'neutral' },
+          { label: 'Rule-based', value: stats?.ruleBased, hint: 'Fill themselves automatically', icon: StatWand2, tone: 'info' },
+        ]}
+      />
+
+      <div className="rounded-xl border bg-card">
+        <div className="overflow-x-auto">
+          <table className="w-full text-sm">
+            <thead>
+              <tr className="text-left text-xs text-muted-foreground border-b">
+                <SortHead plain label="Order" sortKey="order" sort={view.sort} onSort={view.toggle} className="pl-5 py-2.5 pr-3 font-medium w-16" />
+                <SortHead plain label="Collection" sortKey="name" sort={view.sort} onSort={view.toggle} className="py-2.5 pr-6 font-medium" />
+                <SortHead plain label="Contents" sortKey="contents" sort={view.sort} onSort={view.toggle} className="py-2.5 pr-6 font-medium w-56" />
+                <SortHead plain label="Status" sortKey="status" sort={view.sort} onSort={view.toggle} className="py-2.5 pr-6 font-medium w-36" />
+                <th className="py-2.5 pr-5 w-40" />
+              </tr>
+            </thead>
+            <tbody>
+              {loading && sorted.length === 0 && Array.from({ length: 4 }).map((_, i) => (
+                <tr key={i} className="border-b h-14"><td colSpan={5} className="px-5"><Skeleton className="h-4 w-1/2" /></td></tr>
               ))}
-              {sorted.length === 0 && !loading && (
-                <TableRow>
-                  <TableCell colSpan={6} className="py-12 text-center">
-                    <LayoutGrid className="h-8 w-8 text-gray-300 mx-auto mb-3" />
-                    <p className="text-gray-500 font-medium">No collections yet</p>
-                  </TableCell>
-                </TableRow>
-              )}
-            </TableBody>
-          </Table>
-        </CardContent>
-      </Card>
+              {view.rows.map((collection) => {
+                const index = sorted.indexOf(collection);
+                return (
+                <tr key={collection._id} className="border-b last:border-b-0 h-14 hover:bg-muted/40 transition-colors">
+                  <td className="pl-5 py-2 pr-3">
+                    <div className="flex flex-col">
+                      <button type="button" disabled={!canReorder || index === 0} title={canReorder ? undefined : 'Clear the sort to reorder'} onClick={() => move(index, -1)} aria-label={`Move ${collection.name} up`} className="text-muted-foreground hover:text-foreground disabled:opacity-30"><ArrowUp className="h-3.5 w-3.5" /></button>
+                      <button type="button" disabled={!canReorder || index === sorted.length - 1} title={canReorder ? undefined : 'Clear the sort to reorder'} onClick={() => move(index, 1)} aria-label={`Move ${collection.name} down`} className="text-muted-foreground hover:text-foreground disabled:opacity-30"><ArrowDown className="h-3.5 w-3.5" /></button>
+                    </div>
+                  </td>
+                  <td className="py-2 pr-6">
+                    <p className="font-medium truncate max-w-[320px]">{collection.name}</p>
+                    {collection.description && <p className="text-xs text-muted-foreground truncate max-w-[320px]">{collection.description}</p>}
+                  </td>
+                  <td className="py-2 pr-6 text-muted-foreground">
+                    <span className="capitalize">{collection.entityType}s</span> ·{' '}
+                    {collection.type === 'manual' ? `${collection.entityType === 'product' ? collection.products.length : collection.brands.length} hand-picked` : 'automatic'}
+                  </td>
+                  <td className="py-2 pr-6">
+                    <DotLabel label={collection.isActive ? 'Active' : 'Inactive'} dot={collection.isActive ? 'bg-emerald-500' : 'bg-slate-400'} text={collection.isActive ? '' : 'text-muted-foreground'} />
+                  </td>
+                  <td className="py-2 pr-5">
+                    <div className="flex items-center justify-end gap-1">
+                      <Button size="sm" variant="outline" onClick={() => openEdit(collection)}>Edit</Button>
+                      <Button size="icon" variant="ghost" className="h-8 w-8" aria-label={`Delete ${collection.name}`} onClick={() => handleDelete(collection._id)}><Trash2 className="h-4 w-4 text-rose-600" /></Button>
+                    </div>
+                  </td>
+                </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+        {!loading && sorted.length === 0 && (
+          <div className="flex flex-col items-center justify-center text-center py-14 px-4">
+            <LayoutGrid className="h-9 w-9 text-muted-foreground/50 mb-3" />
+            <p className="font-medium">No collections yet</p>
+            <p className="text-sm text-muted-foreground mt-1">Create one to feature products or brands on the homepage.</p>
+            <Button size="sm" className="mt-4" onClick={openCreate}>New collection</Button>
+          </div>
+        )}
+      </div>
 
       <Dialog open={isDialogOpen} onOpenChange={setIsDialogOpen}>
         <DialogContent className="sm:max-w-[520px] max-h-[85vh] overflow-y-auto">

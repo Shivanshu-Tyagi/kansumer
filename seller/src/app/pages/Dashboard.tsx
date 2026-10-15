@@ -1,44 +1,83 @@
 import React from 'react';
+import { useNavigate } from 'react-router';
 import { useDispatch, useSelector } from 'react-redux';
 import { AppDispatch, RootState } from '../store';
 import { fetchDashboardStats, fetchRevenueData } from '../store/slices/dashboardSlice';
 import { fetchPerformance } from '../store/slices/performanceSlice';
-import { StatsCard } from '../components/StatsCard';
 import { NextActions } from '../components/NextActions';
+import { StatTiles } from '../components/StatTiles';
+import { Skeleton } from '../components/ui/skeleton';
 import { OnboardingProgressCard } from '../components/onboarding/OnboardingProgressBar';
 import { Card, CardContent, CardHeader, CardTitle } from '../components/ui/card';
-import {
-  DollarSign,
-  ShoppingCart,
-  Package,
-  AlertCircle,
-  TrendingUp,
-  Truck,
-  RotateCcw,
-  Ban,
-  MessageSquare,
-  ShieldAlert,
-} from 'lucide-react';
-import {
-  LineChart,
-  Line,
-  AreaChart,
-  Area,
-  XAxis,
-  YAxis,
-  CartesianGrid,
-  Tooltip,
-  ResponsiveContainer,
-} from 'recharts';
+import { AlertCircle, Boxes, Clock, IndianRupee, ShoppingCart, TrendingUp, Truck, RotateCcw, Ban, MessageSquare, ShieldAlert } from 'lucide-react';
+import { Area, AreaChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
+
+const inr = (n: number) => `₹${Number(n || 0).toLocaleString('en-IN', { maximumFractionDigits: 2 })}`;
+
+/** One chart for the last 15 days with a Revenue / Orders switch (was two stacked 300px charts). */
+function TrendCard({ data }: { data: { date: string; revenue: number; orders: number }[] }) {
+  const [metric, setMetric] = React.useState<'revenue' | 'orders'>('revenue');
+  const total = data.reduce((n, d) => n + (metric === 'revenue' ? d.revenue : d.orders), 0);
+  const quiet = data.every((d) => !d.revenue && !d.orders);
+  return (
+    <section className="rounded-xl border bg-card p-5">
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <h2 className="font-semibold">Last 15 days</h2>
+          <p className="text-sm text-muted-foreground mt-0.5">
+            {quiet ? 'No sales yet in this period.' : metric === 'revenue' ? `${inr(total)} earned` : `${total} order${total === 1 ? '' : 's'}`}
+          </p>
+        </div>
+        <div className="inline-flex rounded-lg border p-0.5 text-sm" role="tablist" aria-label="Chart metric">
+          {(['revenue', 'orders'] as const).map((m) => (
+            <button
+              key={m}
+              role="tab"
+              aria-selected={metric === m}
+              type="button"
+              onClick={() => setMetric(m)}
+              className={`px-3 py-1 rounded-md capitalize transition-colors ${metric === m ? 'bg-secondary font-medium' : 'text-muted-foreground hover:text-foreground'}`}
+            >
+              {m}
+            </button>
+          ))}
+        </div>
+      </div>
+      <div className="mt-4 h-[220px]">
+        {quiet ? (
+          <div className="h-full rounded-lg border border-dashed flex items-center justify-center text-sm text-muted-foreground">
+            Sales and orders will chart here as they come in.
+          </div>
+        ) : (
+          <ResponsiveContainer width="100%" height="100%">
+            <AreaChart data={data} margin={{ top: 5, right: 8, left: -12, bottom: 0 }}>
+              <defs>
+                <linearGradient id="trendFill" x1="0" y1="0" x2="0" y2="1">
+                  <stop offset="5%" stopColor="var(--accent)" stopOpacity={0.25} />
+                  <stop offset="95%" stopColor="var(--accent)" stopOpacity={0} />
+                </linearGradient>
+              </defs>
+              <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" vertical={false} />
+              <XAxis dataKey="date" tickLine={false} axisLine={false} tick={{ fontSize: 12 }} tickFormatter={(v) => { const d = new Date(v); return `${d.getDate()}/${d.getMonth() + 1}`; }} />
+              <YAxis tickLine={false} axisLine={false} tick={{ fontSize: 12 }} allowDecimals={false} tickFormatter={(v) => (metric === 'revenue' && v >= 1000 ? `${v / 1000}k` : v)} />
+              <Tooltip
+                formatter={(v: number) => [metric === 'revenue' ? inr(v) : v, metric === 'revenue' ? 'Earned' : 'Orders']}
+                labelFormatter={(l) => new Date(l).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })}
+              />
+              <Area type="monotone" dataKey={metric} stroke="var(--accent)" strokeWidth={2} fill="url(#trendFill)" />
+            </AreaChart>
+          </ResponsiveContainer>
+        )}
+      </div>
+    </section>
+  );
+}
 
 export function Dashboard() {
   const dispatch = useDispatch<AppDispatch>();
-  const { stats, revenueData, loading, error } = useSelector(
-    (state: RootState) => state.dashboard
-  );
-  const { progress: onboardingProgress, profile: onboardingProfile } = useSelector(
-    (state: RootState) => state.onboarding
-  );
+  const navigate = useNavigate();
+  const { stats, revenueData, loading, error } = useSelector((state: RootState) => state.dashboard);
+  const { progress: onboardingProgress, profile: onboardingProfile } = useSelector((state: RootState) => state.onboarding);
   const { data: performance } = useSelector((state: RootState) => state.performance);
 
   React.useEffect(() => {
@@ -47,10 +86,15 @@ export function Dashboard() {
     dispatch(fetchPerformance());
   }, [dispatch]);
 
-  if (loading) {
+  // Skeleton only until the first numbers arrive. A later refetch keeps the page
+  // as it is (this used to swap the whole dashboard for a spinner every time).
+  if (!stats && !error) {
     return (
-      <div className="flex items-center justify-center py-12">
-        <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-foreground"></div>
+      <div className="space-y-6">
+        <div className="space-y-2"><Skeleton className="h-7 w-40" /><Skeleton className="h-4 w-64" /></div>
+        <Skeleton className="h-10 w-2/3 rounded-lg" />
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">{Array.from({ length: 4 }).map((_, i) => <Skeleton key={i} className="h-[132px] rounded-xl" />)}</div>
+        <Skeleton className="h-[320px] rounded-xl" />
       </div>
     );
   }
@@ -63,21 +107,19 @@ export function Dashboard() {
           <p className="font-medium text-foreground">Couldn't load your dashboard</p>
           <p className="text-sm text-muted-foreground mt-1">{error || 'Something went wrong. Please try again.'}</p>
         </div>
-        <button
-          onClick={() => dispatch(fetchDashboardStats())}
-          className="px-4 py-2 rounded-md bg-primary text-primary-foreground text-sm font-medium hover:bg-[var(--foreground)]/90 transition-colors"
-        >
+        <button onClick={() => dispatch(fetchDashboardStats())} className="px-4 py-2 rounded-md bg-primary text-primary-foreground text-sm font-medium hover:bg-[var(--foreground)]/90 transition-colors">
           Retry
         </button>
       </div>
     );
   }
 
+  const growth = stats.ordersGrowth;
   return (
     <div className="space-y-6">
       <div>
         <h1 className="text-2xl font-semibold mb-1 text-foreground">Dashboard</h1>
-        <p className="text-muted-foreground">Here's what's happening with your store.</p>
+        <p className="text-muted-foreground text-sm">What needs you today, and how the store is doing.</p>
       </div>
 
       {/* Next actions — what needs attention right now, not just numbers */}
@@ -94,112 +136,16 @@ export function Dashboard() {
         <OnboardingProgressCard progress={onboardingProgress} onboarding={onboardingProfile.onboarding} />
       )}
 
-      {/* Stats Grid */}
-      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
-        <StatsCard
-          title="Total Revenue"
-          value={`₹${stats.totalRevenue.toLocaleString()}`}
-          icon={DollarSign}
-          trend={{ value: stats.revenueGrowth, isPositive: true }}
-        />
-        <StatsCard
-          title="Total Orders"
-          value={stats.totalOrders}
-          icon={ShoppingCart}
-          trend={{ value: stats.ordersGrowth, isPositive: stats.ordersGrowth >= 0 }}
-        />
-        <StatsCard
-          title="Total Products"
-          value={stats.totalProducts}
-          icon={Package}
-        />
-        <StatsCard
-          title="Pending Orders"
-          value={stats.pendingOrders}
-          icon={AlertCircle}
-        />
-      </div>
+      <StatTiles
+        tiles={[
+          { label: 'Net earnings', value: inr(stats.totalRevenue), hint: 'Excludes cancelled & returned', icon: IndianRupee, tone: 'success', onClick: () => navigate('/settlement') },
+          { label: 'Orders', value: stats.totalOrders, hint: growth ? `${growth > 0 ? '+' : ''}${growth}% vs previous 30 days` : 'All time', icon: ShoppingCart, tone: 'info', onClick: () => navigate('/orders') },
+          { label: 'Products', value: stats.totalProducts, hint: 'In your catalogue', icon: Boxes, tone: 'neutral', onClick: () => navigate('/products') },
+          { label: 'To accept', value: stats.pendingOrders, hint: 'New orders waiting on you', icon: Clock, tone: stats.pendingOrders > 0 ? 'warning' : 'neutral', onClick: () => navigate('/orders') },
+        ]}
+      />
 
-      {/* Revenue Chart */}
-      <Card>
-        <CardHeader>
-          <CardTitle className="flex items-center gap-2">
-            <TrendingUp className="h-5 w-5" />
-            Revenue Trend (Last 15 Days)
-          </CardTitle>
-        </CardHeader>
-        <CardContent>
-          <ResponsiveContainer width="100%" height={300}>
-            <AreaChart data={revenueData}>
-              <defs>
-                <linearGradient id="colorRevenue" x1="0" y1="0" x2="0" y2="1">
-                  <stop offset="5%" stopColor="var(--accent)" stopOpacity={0.25} />
-                  <stop offset="95%" stopColor="var(--accent)" stopOpacity={0} />
-                </linearGradient>
-              </defs>
-              <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" />
-              <XAxis
-                dataKey="date"
-                tickFormatter={(value) => {
-                  const date = new Date(value);
-                  return `${date.getMonth() + 1}/${date.getDate()}`;
-                }}
-              />
-              <YAxis />
-              <Tooltip
-                formatter={(value: number) => [`₹${value.toLocaleString()}`, 'Revenue']}
-                labelFormatter={(label) => {
-                  const date = new Date(label);
-                  return date.toLocaleDateString();
-                }}
-              />
-              <Area
-                type="monotone"
-                dataKey="revenue"
-                stroke="var(--accent)"
-                fillOpacity={1}
-                fill="url(#colorRevenue)"
-              />
-            </AreaChart>
-          </ResponsiveContainer>
-        </CardContent>
-      </Card>
-
-      {/* Orders Chart */}
-      <Card>
-        <CardHeader>
-          <CardTitle>Orders Trend</CardTitle>
-        </CardHeader>
-        <CardContent>
-          <ResponsiveContainer width="100%" height={300}>
-            <LineChart data={revenueData}>
-              <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" />
-              <XAxis
-                dataKey="date"
-                tickFormatter={(value) => {
-                  const date = new Date(value);
-                  return `${date.getMonth() + 1}/${date.getDate()}`;
-                }}
-              />
-              <YAxis />
-              <Tooltip
-                formatter={(value: number) => [value, 'Orders']}
-                labelFormatter={(label) => {
-                  const date = new Date(label);
-                  return date.toLocaleDateString();
-                }}
-              />
-              <Line
-                type="monotone"
-                dataKey="orders"
-                stroke="var(--foreground)"
-                strokeWidth={2}
-                dot={{ fill: 'var(--foreground)' }}
-              />
-            </LineChart>
-          </ResponsiveContainer>
-        </CardContent>
-      </Card>
+      <TrendCard data={revenueData} />
 
       {/* Seller Performance */}
       {performance && (

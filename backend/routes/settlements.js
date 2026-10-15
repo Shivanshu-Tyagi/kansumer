@@ -5,7 +5,7 @@ const { authenticate, authorize } = require('../middleware/auth');
 
 const adminOnly = [authenticate, authorize('admin', 'superadmin')];
 
-// Per-seller running balances (sales, commission, pending payable)
+// Per-seller running balances (sales, pending payable)
 router.get('/', ...adminOnly, async (req, res, next) => {
   try {
     const sellers = await settlementService.getAllSellerSummaries();

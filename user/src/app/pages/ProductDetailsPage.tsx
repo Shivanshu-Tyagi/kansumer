@@ -406,9 +406,27 @@ export const ProductDetailsPage = () => {
                     <Truck className="mt-0.5 h-5 w-5 shrink-0 text-[var(--accent)]" />
                     <div>
                       <p className="font-semibold text-[var(--foreground)]">Ships from {product.brand?.name || 'the seller'}</p>
-                      <p className="text-xs text-[var(--muted-foreground)]">Dispatched once your order is confirmed · Pay on delivery</p>
+                      <p className="text-xs text-[var(--muted-foreground)]">{product.dispatchTimeDays === 0 ? 'Dispatched the same day' : `Dispatched within ${product.dispatchTimeDays ?? 2} day${(product.dispatchTimeDays ?? 2) === 1 ? '' : 's'}`} · Pay on delivery</p>
                     </div>
                   </li>
+                  {product.sellerFreeDeliveryAbove ? (
+                    <li className="flex items-start gap-3 p-4">
+                      <Truck className="mt-0.5 h-5 w-5 shrink-0 text-[var(--accent)]" />
+                      <div>
+                        <p className="font-semibold text-[var(--foreground)]">Free delivery on ₹{Number(product.sellerFreeDeliveryAbove).toLocaleString('en-IN')}+</p>
+                        <p className="text-xs text-[var(--muted-foreground)]">On this seller's items in your order</p>
+                      </div>
+                    </li>
+                  ) : null}
+                  {product.returnWindowDays === 0 ? (
+                    <li className="flex items-start gap-3 p-4">
+                      <RefreshCw className="mt-0.5 h-5 w-5 shrink-0 text-[var(--muted-foreground)]" />
+                      <div>
+                        <p className="font-semibold text-[var(--foreground)]">Not returnable</p>
+                        <p className="text-xs text-[var(--muted-foreground)]">The seller doesn't accept returns on this product</p>
+                      </div>
+                    </li>
+                  ) : null}
                   {product.returnWindowDays ? (
                     <li className="flex items-start gap-3 p-4">
                       <RefreshCw className="mt-0.5 h-5 w-5 shrink-0 text-[var(--accent)]" />

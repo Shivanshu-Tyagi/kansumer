@@ -255,7 +255,7 @@ export function Integrations() {
       </div>
 
       {/* ------------------------------ MAIL ------------------------------ */}
-      <Card className="border-gray-200 shadow-sm">
+      <Card className="gap-0 border-gray-200 shadow-sm">
         <CardHeader className="border-b border-gray-100 bg-gray-50/40">
           <div className="flex flex-wrap items-start justify-between gap-4">
             <div className="flex items-start gap-3">

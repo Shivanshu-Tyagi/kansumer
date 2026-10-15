@@ -1,239 +1,194 @@
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import { useSelector, useDispatch } from 'react-redux';
+import { toast } from 'sonner';
+import { Search, ShieldAlert, UserCheck, UserPlus, Users, X, Star } from 'lucide-react';
 import { RootState, AppDispatch } from '../store';
 import { fetchSellers, updateSellerStatusThunk } from '../store/slices/sellerSlice';
-import {
-  CheckCircle,
-  Ban,
-  Eye,
-  Star,
-  Users,
-  UserCheck,
-  UserPlus,
-  Loader2,
-  ShieldAlert,
-} from 'lucide-react';
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from '../components/ui/table';
-import { Badge } from '../components/ui/badge';
-import { Tabs, TabsContent, TabsList, TabsTrigger } from '../components/ui/tabs';
-import { Card, CardContent } from '../components/ui/card';
 import { Button } from '../components/ui/button';
-import { toast } from 'sonner';
+import { Input } from '../components/ui/input';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../components/ui/select';
+import { StatTiles } from '../components/StatTiles';
+import { DotLabel } from '../components/DotLabel';
+import { SimpleDataList, ListColumn } from '../components/SimpleDataList';
+
+type Filter = 'all' | 'pending' | 'approved' | 'blocked' | 'flagged';
+const FILTERS: Record<Filter, { label: string; match: (s: any) => boolean }> = {
+  all: { label: 'All sellers', match: () => true },
+  pending: { label: 'Pending approval', match: (s) => s.sellerStatus === 'pending' },
+  approved: { label: 'Approved', match: (s) => s.sellerStatus === 'approved' },
+  blocked: { label: 'Blocked', match: (s) => s.sellerStatus === 'blocked' },
+  flagged: { label: 'Flagged for review', match: (s) => !!s.slaRecord?.flaggedForReview },
+};
+const EMPTY: Record<Filter, string> = {
+  all: 'No sellers yet.', pending: 'No applications are waiting.', approved: 'No approved sellers yet.', blocked: 'No blocked sellers.', flagged: 'No sellers are flagged.',
+};
+const STATUS: Record<string, { label: string; dot: string; text?: string }> = {
+  pending: { label: 'Pending', dot: 'bg-amber-500', text: 'text-amber-700' },
+  approved: { label: 'Approved', dot: 'bg-emerald-500' },
+  blocked: { label: 'Blocked', dot: 'bg-rose-500', text: 'text-rose-700' },
+};
+const day = (iso?: string) => (iso ? new Date(iso).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' }) : '');
 
 export function Sellers() {
   const dispatch = useDispatch<AppDispatch>();
   const { sellers, loading } = useSelector((state: RootState) => state.seller);
+  const [filter, setFilter] = useState<Filter>('all');
+  const [search, setSearch] = useState('');
 
   useEffect(() => {
     dispatch(fetchSellers());
   }, [dispatch]);
 
-  const pendingSellers = sellers.filter((s) => s.sellerStatus === 'pending');
-  const approvedSellers = sellers.filter((s) => s.sellerStatus === 'approved');
-  const blockedSellers = sellers.filter((s) => s.sellerStatus === 'blocked');
-  const flaggedSellers = sellers.filter((s) => s.slaRecord?.flaggedForReview);
+  const count = (f: Filter) => sellers.filter(FILTERS[f].match).length;
+  const loaded = sellers.length > 0 || !loading;
 
-  const handleApprove = async (id: string) => {
+  const setStatus = async (id: string, status: 'approved' | 'blocked', done: string) => {
     try {
-      await dispatch(updateSellerStatusThunk({ id, status: 'approved' })).unwrap();
-      toast.success('Seller approved');
+      await dispatch(updateSellerStatusThunk({ id, status })).unwrap();
+      toast.success(done);
     } catch (error: any) {
-      toast.error(error || 'Failed to approve seller');
+      toast.error(error || 'Could not update the seller');
     }
   };
-
-  const handleBlock = async (id: string) => {
-    try {
-      await dispatch(updateSellerStatusThunk({ id, status: 'blocked' })).unwrap();
-      toast.success('Seller blocked');
-    } catch (error: any) {
-      toast.error(error || 'Failed to block seller');
-    }
+  const block = (s: any) => {
+    // Blocking takes the seller (and their listings) off the marketplace — confirm first
+    if (!window.confirm(`Block ${s.businessName || s.name}? They won't be able to sell until you unblock them.`)) return;
+    setStatus(s._id, 'blocked', 'Seller blocked');
   };
 
-  const renderSellerTable = (sellerList: typeof sellers) => (
-    <div className="overflow-x-auto">
-      <Table>
-        <TableHeader>
-          <TableRow className="bg-gray-50/50 hover:bg-gray-50/50 border-gray-100">
-            <TableHead className="font-semibold py-4">Seller Details</TableHead>
-            <TableHead className="font-semibold">Business Info</TableHead>
-            <TableHead className="font-semibold">Contact</TableHead>
-            <TableHead className="font-semibold">Rating</TableHead>
-            <TableHead className="font-semibold">Status</TableHead>
-            <TableHead className="font-semibold text-right">Actions</TableHead>
-          </TableRow>
-        </TableHeader>
-        <TableBody>
-          {sellerList.map((seller) => (
-            <TableRow key={seller._id} className="hover:bg-gray-50/50 transition-colors border-gray-100">
-              <TableCell className="py-4">
-                  <div className="flex flex-col">
-                      <div className="flex items-center gap-1.5">
-                        <p className="font-semibold text-gray-900">{seller.name}</p>
-                        {seller.slaRecord?.flaggedForReview && (
-                          <span title={`${seller.slaRecord.dispatchViolationCount} dispatch SLA violations`}>
-                            <ShieldAlert className="h-3.5 w-3.5 text-red-500" />
-                          </span>
-                        )}
-                      </div>
-                      <p className="text-xs text-gray-500 mt-0.5">ID: {seller._id.slice(-6).toUpperCase()}</p>
-                  </div>
-              </TableCell>
-              <TableCell>
-                <p className="text-sm font-medium text-blue-600">{seller.businessName || 'Independent Seller'}</p>
-                <p className="text-xs text-gray-500 mt-0.5">
-                  {seller.businessType ? seller.businessType.replace(/_/g, ' ') + ' · ' : ''}
-                  Since {new Date(seller.createdAt).toLocaleDateString()}
-                </p>
-                {seller.onboarding && (
-                  <div className="mt-1.5 flex items-center gap-2">
-                    <div className="h-1.5 w-20 overflow-hidden rounded-full bg-gray-200">
-                      <div
-                        className={`h-full rounded-full ${seller.onboarding.completionPercent >= 100 ? 'bg-green-500' : 'bg-amber-500'}`}
-                        style={{ width: `${Math.min(100, seller.onboarding.completionPercent || 0)}%` }}
-                      />
-                    </div>
-                    <span className="text-[11px] text-gray-600">
-                      {seller.onboarding.completionPercent || 0}% ·{' '}
-                      <span className="capitalize">{(seller.onboarding.status || 'draft').replace(/_/g, ' ')}</span>
-                    </span>
-                  </div>
-                )}
-              </TableCell>
-              <TableCell>
-                  <p className="text-sm text-gray-700">{seller.email}</p>
-                  <p className="text-xs text-gray-500 mt-0.5">{seller.phone || 'No phone'}</p>
-              </TableCell>
-              <TableCell>
-                <div className="flex items-center gap-1.5">
-                  <Star className="text-amber-400 fill-amber-400 h-3.5 w-3.5" />
-                  <span className="text-sm font-semibold text-gray-900">{seller.rating?.toFixed(1) || '0.0'}</span>
-                </div>
-              </TableCell>
-              <TableCell>
-                <Badge variant={
-                  seller.sellerStatus === 'approved' ? 'default' : 
-                  seller.sellerStatus === 'blocked' ? 'destructive' : 'secondary'
-                } className="rounded-full px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider">
-                  {seller.sellerStatus}
-                </Badge>
-              </TableCell>
-              <TableCell className="text-right">
-                <div className="flex gap-2 justify-end">
-                  <Button variant="ghost" size="icon" className="h-8 w-8 text-gray-500">
-                    <Eye className="h-4 w-4" />
-                  </Button>
-                  {seller.sellerStatus === 'pending' && (
-                    <Button
-                      onClick={() => handleApprove(seller._id)}
-                      variant="outline"
-                      size="icon"
-                      className="h-8 w-8 text-green-600 border-green-200 bg-green-50 hover:bg-green-100 hover:text-green-700"
-                    >
-                      <CheckCircle className="h-4 w-4" />
-                    </Button>
-                  )}
-                  {seller.sellerStatus !== 'blocked' && (
-                    <Button
-                      onClick={() => handleBlock(seller._id)}
-                      variant="outline"
-                      size="icon"
-                      className="h-8 w-8 text-red-600 border-red-200 bg-red-50 hover:bg-red-100 hover:text-red-700"
-                    >
-                      <Ban className="h-4 w-4" />
-                    </Button>
-                  )}
-                </div>
-              </TableCell>
-            </TableRow>
-          ))}
-          {sellerList.length === 0 && (
-            <TableRow>
-              <TableCell colSpan={6} className="py-20 text-center">
-                <div className="flex flex-col items-center gap-2">
-                  <Users className="h-8 w-8 text-gray-300" />
-                  <p className="text-gray-500 font-medium text-sm">No sellers found in this category.</p>
-                </div>
-              </TableCell>
-            </TableRow>
-          )}
-        </TableBody>
-      </Table>
+  const term = search.trim().toLowerCase();
+  const rows = sellers.filter(
+    (s: any) => FILTERS[filter].match(s) && (!term || [s.name, s.businessName, s.email].some((v) => String(v || '').toLowerCase().includes(term)))
+  );
+  const tile = (key: Filter) => ({ onClick: () => setFilter(filter === key ? 'all' : key), active: filter === key });
+
+  const Actions = ({ s }: { s: any }) => (
+    <div className="flex items-center justify-end gap-2">
+      {s.sellerStatus !== 'blocked' && (
+        <Button size="sm" variant="ghost" className="text-rose-600 hover:text-rose-700 hover:bg-rose-50" onClick={(e) => { e.stopPropagation(); block(s); }}>Block</Button>
+      )}
+      {s.sellerStatus === 'pending' && (
+        <Button size="sm" onClick={(e) => { e.stopPropagation(); setStatus(s._id, 'approved', 'Seller approved'); }}>Approve</Button>
+      )}
+      {s.sellerStatus === 'blocked' && (
+        <Button size="sm" variant="outline" onClick={(e) => { e.stopPropagation(); setStatus(s._id, 'approved', 'Seller unblocked'); }}>Unblock</Button>
+      )}
     </div>
   );
 
-  return (
-    <div className="space-y-8">
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div>
-          <h1 className="text-2xl font-semibold text-gray-900">Seller Management</h1>
-          <p className="text-sm text-gray-500 mt-1">Review and manage merchant applications and accounts.</p>
+  const columns: ListColumn<any>[] = [
+    {
+      key: 'seller',
+      label: 'Seller',
+      sortValue: (s) => String(s.businessName || s.name || '').toLowerCase(),
+      render: (s) => (
+        <div className="min-w-0">
+          <p className="font-medium truncate max-w-[240px] flex items-center gap-1.5">
+            {s.businessName || s.name}
+            {s.slaRecord?.flaggedForReview && (
+              <span title={`${s.slaRecord.dispatchViolationCount} dispatch SLA violations`}><ShieldAlert className="h-3.5 w-3.5 text-rose-500" /></span>
+            )}
+          </p>
+          <p className="text-xs text-muted-foreground truncate max-w-[240px]">{s.email}</p>
         </div>
-        {loading && (
-          <div className="flex items-center gap-2 text-blue-600 text-sm font-medium">
-            <Loader2 className="h-4 w-4 animate-spin" />
-            Updating list...
+      ),
+    },
+    {
+      key: 'onboarding',
+      label: 'Onboarding',
+      className: 'w-48',
+      sortValue: (s) => s.onboarding?.completionPercent || 0,
+      firstDir: 'desc',
+      render: (s) => {
+        const pct = Math.min(100, s.onboarding?.completionPercent || 0);
+        return (
+          <div className="flex items-center gap-2">
+            <div className="h-1.5 w-20 overflow-hidden rounded-full bg-secondary">
+              <div className={`h-full rounded-full ${pct >= 100 ? 'bg-emerald-500' : 'bg-amber-500'}`} style={{ width: `${pct}%` }} />
+            </div>
+            <span className="text-xs text-muted-foreground tabular-nums">{pct}%</span>
           </div>
-        )}
+        );
+      },
+    },
+    { key: 'joined', label: 'Joined', className: 'w-36', sortValue: (s) => new Date(s.createdAt).getTime(), firstDir: 'desc', render: (s) => <span className="text-muted-foreground whitespace-nowrap">{day(s.createdAt)}</span> },
+    {
+      key: 'rating',
+      label: 'Rating',
+      align: 'right',
+      className: 'w-24',
+      sortValue: (s) => s.rating || 0,
+      firstDir: 'desc',
+      render: (s) => (
+        <span className="inline-flex items-center gap-1 tabular-nums">
+          <Star className="h-3.5 w-3.5 fill-amber-400 text-amber-400" />
+          {Number(s.rating || 0).toFixed(1)}
+        </span>
+      ),
+    },
+    { key: 'status', label: 'Status', className: 'w-36', sortValue: (s) => ['pending', 'approved', 'blocked'].indexOf(s.sellerStatus), render: (s) => <DotLabel {...(STATUS[s.sellerStatus] || { label: s.sellerStatus, dot: 'bg-slate-400' })} /> },
+    { key: 'actions', label: '', className: 'w-44', render: (s) => <Actions s={s} /> },
+  ];
+
+  return (
+    <div className="space-y-6">
+      <div>
+        <h1 className="text-2xl font-semibold tracking-tight">Sellers</h1>
+        <p className="text-sm text-muted-foreground mt-1">Review applications and manage seller accounts.</p>
       </div>
 
-      <div className="grid grid-cols-1 sm:grid-cols-4 gap-6">
-          {[
-              { label: 'Total Sellers', value: sellers.length, icon: Users, color: 'text-gray-900', bg: 'bg-gray-100' },
-              { label: 'Approved', value: approvedSellers.length, icon: UserCheck, color: 'text-green-700', bg: 'bg-green-100' },
-              { label: 'Pending Approval', value: pendingSellers.length, icon: UserPlus, color: 'text-amber-700', bg: 'bg-amber-100' },
-              { label: 'Flagged for Review', value: flaggedSellers.length, icon: ShieldAlert, color: 'text-red-700', bg: 'bg-red-100' },
-          ].map(stat => (
-            <Card key={stat.label} className="border-gray-200 shadow-sm">
-              <CardContent className="p-6">
-                <div className="flex items-center gap-4">
-                  <div className={`h-10 w-10 ${stat.bg} ${stat.color} rounded-lg flex items-center justify-center`}>
-                    <stat.icon className="h-5 w-5" />
-                  </div>
-                  <div>
-                    <p className="text-xs font-medium text-gray-500 uppercase tracking-wider">{stat.label}</p>
-                    <p className={`text-2xl font-bold tracking-tight ${stat.color}`}>{stat.value}</p>
-                  </div>
+      <StatTiles
+        tiles={[
+          { label: 'All sellers', value: loaded ? sellers.length : undefined, hint: 'Every account', icon: Users, tone: 'neutral', ...tile('all') },
+          { label: 'Approved', value: loaded ? count('approved') : undefined, hint: 'Can sell', icon: UserCheck, tone: 'success', ...tile('approved') },
+          { label: 'Pending approval', value: loaded ? count('pending') : undefined, hint: 'Waiting on you', icon: UserPlus, tone: count('pending') > 0 ? 'warning' : 'neutral', ...tile('pending') },
+          { label: 'Flagged', value: loaded ? count('flagged') : undefined, hint: 'Repeated late dispatch', icon: ShieldAlert, tone: count('flagged') > 0 ? 'danger' : 'neutral', ...tile('flagged') },
+        ]}
+      />
+
+      <div className="rounded-xl border bg-card">
+        <div className="flex flex-col gap-3 p-4 border-b md:flex-row md:items-center">
+          <div className="relative flex-1">
+            <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
+            <Input placeholder="Search by name, business or email…" className="pl-9 pr-9 h-10" value={search} onChange={(e) => setSearch(e.target.value)} />
+            {search && (
+              <button type="button" onClick={() => setSearch('')} className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground" aria-label="Clear search"><X className="h-4 w-4" /></button>
+            )}
+          </div>
+          <Select value={filter} onValueChange={(v) => setFilter(v as Filter)}>
+            <SelectTrigger className="h-10 md:w-[210px]" aria-label="Filter by status"><SelectValue /></SelectTrigger>
+            <SelectContent>
+              {(Object.keys(FILTERS) as Filter[]).map((k) => <SelectItem key={k} value={k}>{FILTERS[k].label}</SelectItem>)}
+            </SelectContent>
+          </Select>
+        </div>
+
+        <SimpleDataList
+          rows={rows}
+          columns={columns}
+          rowKey={(s) => s._id}
+          loading={loading}
+          mobileCard={(s) => (
+            <div className="px-4 py-3 space-y-2">
+              <div className="flex items-start justify-between gap-3">
+                <div className="min-w-0">
+                  <p className="font-medium truncate">{s.businessName || s.name}</p>
+                  <p className="text-xs text-muted-foreground truncate">{s.email}</p>
                 </div>
-              </CardContent>
-            </Card>
-          ))}
+                <DotLabel {...(STATUS[s.sellerStatus] || { label: s.sellerStatus, dot: 'bg-slate-400' })} className="text-xs" />
+              </div>
+              <Actions s={s} />
+            </div>
+          )}
+          empty={
+            <div className="flex flex-col items-center justify-center text-center py-14 px-4">
+              <Users className="h-9 w-9 text-muted-foreground/50 mb-3" />
+              <p className="font-medium">{term ? 'No sellers match your search' : EMPTY[filter]}</p>
+              {(term || filter !== 'all') && <Button variant="outline" size="sm" className="mt-4" onClick={() => { setSearch(''); setFilter('all'); }}>Show all sellers</Button>}
+            </div>
+          }
+        />
       </div>
-
-      <Tabs defaultValue="all" className="space-y-6">
-        <TabsList className="bg-gray-100/50 p-1 rounded-xl border border-gray-200 flex w-full sm:w-fit h-auto gap-1">
-          <TabsTrigger value="all" className="flex-1 sm:px-6 rounded-lg font-semibold py-2 data-[state=active]:bg-white data-[state=active]:shadow-sm text-xs transition-all">All Sellers</TabsTrigger>
-          <TabsTrigger value="pending" className="flex-1 sm:px-6 rounded-lg font-semibold py-2 data-[state=active]:bg-white data-[state=active]:shadow-sm text-xs transition-all">Pending</TabsTrigger>
-          <TabsTrigger value="approved" className="flex-1 sm:px-6 rounded-lg font-semibold py-2 data-[state=active]:bg-white data-[state=active]:shadow-sm text-xs transition-all">Approved</TabsTrigger>
-          <TabsTrigger value="blocked" className="flex-1 sm:px-6 rounded-lg font-semibold py-2 data-[state=active]:bg-white data-[state=active]:shadow-sm text-xs transition-all">Blocked</TabsTrigger>
-        </TabsList>
-
-        <Card className="border-gray-200 shadow-sm overflow-hidden">
-          <TabsContent value="all" className="m-0 outline-none">
-            {renderSellerTable(sellers)}
-          </TabsContent>
-
-          <TabsContent value="pending" className="m-0 outline-none">
-            {renderSellerTable(pendingSellers)}
-          </TabsContent>
-
-          <TabsContent value="approved" className="m-0 outline-none">
-            {renderSellerTable(approvedSellers)}
-          </TabsContent>
-
-          <TabsContent value="blocked" className="m-0 outline-none">
-            {renderSellerTable(blockedSellers)}
-          </TabsContent>
-        </Card>
-      </Tabs>
     </div>
   );
 }

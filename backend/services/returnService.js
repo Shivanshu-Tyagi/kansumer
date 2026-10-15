@@ -64,7 +64,8 @@ const requestReturn = async (orderId, customerId, reason) => {
 
   for (const so of sellerOrders) {
     if (so.status !== 'delivered' || !so.deliveredAt) continue;
-    const windowDays = await returnWindowDaysFor(so.seller);
+    // The window stamped on the order at purchase; older orders fall back to the seller's default
+    const windowDays = so.returnWindowDays ?? (await returnWindowDaysFor(so.seller));
     const deadline = new Date(so.deliveredAt.getTime() + windowDays * 24 * 60 * 60 * 1000);
     if (new Date() > deadline) continue;
 
@@ -334,8 +335,7 @@ const syncOrderPaymentStatus = async (orderId) => {
 
 /**
  * Admin finalizes the refund: reverses this seller order's accrual on the
- * ledger (net of commission — a refunded sale never earned the platform its
- * cut either, see architecture spec §00) and restores stock only if the
+ * ledger and restores stock only if the
  * item actually came back sellable. If the ledger hadn't accrued yet (the
  * sub-order was never marked delivered), there's nothing to reverse.
  */

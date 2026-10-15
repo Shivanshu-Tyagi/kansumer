@@ -43,9 +43,9 @@ export const OrderSuccessPage = () => {
           </p>
 
           {!isCurrentOrder || loading ? (
-            <div className="animate-pulse space-y-3 mb-8">
-              <div className="h-16 bg-[var(--secondary)] rounded-lg" />
-              <div className="h-16 bg-[var(--secondary)] rounded-lg" />
+            <div className="space-y-3 mb-8">
+              <div className="skeleton h-16 rounded-lg" />
+              <div className="skeleton h-16 rounded-lg" />
             </div>
           ) : (
             <div className="text-left border border-[var(--border)] rounded-lg divide-y divide-[var(--border)] mb-8">

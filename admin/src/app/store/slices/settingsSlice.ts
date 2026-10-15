@@ -3,9 +3,9 @@ import { settingsAPI } from '../../services/api';
 
 export interface PlatformSettings {
   _id: string;
-  commissionPercent: number;
   settlementCycleDays: number;
   complaintSlaHours: number;
+  ticketFirstResponseHours?: number;
   returnResponseHours: number;
   refundResponseHours: number;
   slaViolationsBeforeAdminAlert: number;
@@ -43,7 +43,7 @@ export const fetchSettings = createAsyncThunk(
 
 export const updateSettings = createAsyncThunk(
   'settings/update',
-  async (updates: { commissionPercent?: number; settlementCycleDays?: number; complaintSlaHours?: number; returnResponseHours?: number; refundResponseHours?: number; slaViolationsBeforeAdminAlert?: number; slaViolationsBeforeFlag?: number; supportEmail?: string }, { rejectWithValue }) => {
+  async (updates: { settlementCycleDays?: number; complaintSlaHours?: number; ticketFirstResponseHours?: number; returnResponseHours?: number; refundResponseHours?: number; slaViolationsBeforeAdminAlert?: number; slaViolationsBeforeFlag?: number; supportEmail?: string }, { rejectWithValue }) => {
     try {
       const response = await settingsAPI.update(updates);
       return response.data.data as PlatformSettings;

@@ -164,6 +164,11 @@ const sellerProfileSchema = new mongoose.Schema(
           type: [String],
           default: ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat"],
         },
+        // Optional: "free delivery on orders from X" for this seller's items (see utils/shippingPolicy.js)
+        freeDelivery: {
+          enabled: { type: Boolean, default: false },
+          minOrderAmount: { type: Number, min: 0, max: 1000000, default: 0 },
+        },
         returnPolicy: { type: String, trim: true },
         supportEmail: { type: String, trim: true, lowercase: true },
         supportPhone: { type: String, trim: true },

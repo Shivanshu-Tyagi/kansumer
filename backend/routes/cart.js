@@ -6,6 +6,7 @@ const { addToCartSchema, updateCartItemSchema } = require('../utils/orderValidat
 const { authenticate } = require('../middleware/auth');
 
 router.get('/', authenticate, cartController.getCart);
+router.get('/shipping', authenticate, cartController.getShipping);
 router.post('/', authenticate, validate(addToCartSchema), cartController.addToCart);
 router.put('/:itemId', authenticate, validate(updateCartItemSchema), cartController.updateCartItem);
 router.delete('/:itemId', authenticate, cartController.removeCartItem);

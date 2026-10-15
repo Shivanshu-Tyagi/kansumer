@@ -17,7 +17,7 @@ const createOrderSchema = Joi.object({
     street: Joi.string().required(),
     city: Joi.string().required(),
     state: Joi.string().required(),
-    zipCode: Joi.string().required(),
+    zipCode: Joi.string().pattern(/^[1-9][0-9]{5}$/).messages({ 'string.pattern.base': 'Enter a valid 6-digit pincode' }).required(),
     country: Joi.string()
   }).required(),
   paymentMethod: Joi.string().valid('cod', 'online', 'card').default('cod'),

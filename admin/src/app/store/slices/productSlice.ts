@@ -10,7 +10,8 @@ export interface Product {
   category: string;
   brand: { _id: string; name: string; slug: string; logo?: string; verificationStatus: string } | null;
   stock: number;
-  status: 'pending' | 'approved' | 'rejected';
+  status: 'pending' | 'approved' | 'rejected' | 'blocked';
+  rejectionReason?: string;
   createdAt: string;
   images: string[];
 }

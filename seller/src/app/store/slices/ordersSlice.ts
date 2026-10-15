@@ -35,8 +35,6 @@ export interface SellerOrder {
   seller: string;
   items: OrderItem[];
   subtotal: number;
-  commissionPercent: number;
-  commissionAmount: number;
   payableAmount: number;
   status:
     | 'pending'

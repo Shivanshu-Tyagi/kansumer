@@ -5,7 +5,7 @@ const { authenticate, authorize } = require('../middleware/auth');
 
 const adminOnly = [authenticate, authorize('admin', 'superadmin')];
 
-// Marketplace-wide business rules (commission %, and later dispatch SLA,
+// Marketplace-wide business rules (settlement cycle, response windows, dispatch SLA,
 // return window, low-stock threshold...) — never hardcoded, always here.
 router.get('/', ...adminOnly, async (req, res, next) => {
   try {
@@ -17,7 +17,7 @@ router.get('/', ...adminOnly, async (req, res, next) => {
 });
 
 // The only setting the public storefront needs: where customers can reach
-// the operator. Deliberately NOT the whole settings document (commission,
+// the operator. Deliberately NOT the whole settings document (
 // SLA thresholds ... are internal business rules).
 router.get('/public', async (req, res, next) => {
   try {
@@ -31,20 +31,20 @@ router.get('/public', async (req, res, next) => {
 router.put('/', ...adminOnly, async (req, res, next) => {
   try {
     const {
-      commissionPercent,
       settlementCycleDays,
       complaintSlaHours,
+      ticketFirstResponseHours,
       returnResponseHours,
       refundResponseHours,
       slaViolationsBeforeAdminAlert,
       slaViolationsBeforeFlag,
       supportEmail,
     } = req.body;
-    if (commissionPercent !== undefined && (typeof commissionPercent !== 'number' || commissionPercent < 0 || commissionPercent > 100)) {
-      return res.status(400).json({ success: false, message: 'commissionPercent must be a number between 0 and 100' });
-    }
     if (settlementCycleDays !== undefined && (typeof settlementCycleDays !== 'number' || settlementCycleDays < 0 || settlementCycleDays > 90)) {
       return res.status(400).json({ success: false, message: 'settlementCycleDays must be a number between 0 and 90' });
+    }
+    if (ticketFirstResponseHours !== undefined && (typeof ticketFirstResponseHours !== 'number' || ticketFirstResponseHours < 1 || ticketFirstResponseHours > 336)) {
+      return res.status(400).json({ success: false, message: 'ticketFirstResponseHours must be a number between 1 and 336' });
     }
     if (complaintSlaHours !== undefined && (typeof complaintSlaHours !== 'number' || complaintSlaHours < 1 || complaintSlaHours > 336)) {
       return res.status(400).json({ success: false, message: 'complaintSlaHours must be a number between 1 and 336' });
@@ -66,9 +66,9 @@ router.put('/', ...adminOnly, async (req, res, next) => {
     }
     const settings = await platformSettingsService.updateSettings(
       {
-        commissionPercent,
         settlementCycleDays,
         complaintSlaHours,
+        ticketFirstResponseHours,
         returnResponseHours,
         refundResponseHours,
         slaViolationsBeforeAdminAlert,

@@ -19,7 +19,7 @@ afterEach(() => db.clearDatabase());
 afterAll(() => db.disconnect());
 
 describe('orderService.createOrder — happy path', () => {
-  it('decrements stock, splits into a SellerOrder, and stamps commission at creation time', async () => {
+  it('decrements stock, splits into a SellerOrder, and owes the seller the full subtotal', async () => {
     const customer = await createCustomer();
     const seller = await createSeller();
     const brand = await createBrand(seller._id);
@@ -34,7 +34,7 @@ describe('orderService.createOrder — happy path', () => {
     const sellerOrders = await SellerOrder.find({ order: order._id });
     expect(sellerOrders).toHaveLength(1);
     expect(sellerOrders[0].subtotal).toBe(1000);
-    expect(sellerOrders[0].commissionPercent).toEqual(expect.any(Number));
+    expect(sellerOrders[0].payableAmount).toBe(1000); // no platform deduction
   });
 });
 

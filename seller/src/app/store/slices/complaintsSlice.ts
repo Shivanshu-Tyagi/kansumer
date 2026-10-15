@@ -17,6 +17,8 @@ export interface Complaint {
   status: 'open' | 'escalated' | 'resolved';
   messages: ComplaintMessage[];
   resolution?: string;
+  resolvedAt?: string;
+  reopenCount?: number;
   isOverdue: boolean;
   createdAt: string;
 }

@@ -43,6 +43,12 @@ const complaintSchema = new mongoose.Schema(
     resolution: { type: String, trim: true },
     resolvedAt: { type: Date },
     resolvedBy: { type: mongoose.Schema.Types.ObjectId },
+    // First reply from the seller or admin — how long the customer waited to hear anything
+    firstResponseAt: { type: Date },
+    // A customer who isn't satisfied can reopen a resolved complaint (limited, see complaintService.reopen).
+    // The overdue clock restarts from the reopening, not from the original complaint.
+    reopenCount: { type: Number, default: 0 },
+    reopenedAt: { type: Date },
   },
   { timestamps: true },
 );

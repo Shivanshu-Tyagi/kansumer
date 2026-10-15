@@ -37,9 +37,7 @@ const makeDeliveredOrder = async ({ deliveredDaysAgo = 0, price = 1000 } = {}) =
     seller: seller._id,
     items: [{ productId: product._id, productTitle: product.title, quantity: 1, price, total: price }],
     subtotal: price,
-    commissionPercent: 2,
-    commissionAmount: Math.round(price * 0.02),
-    payableAmount: Math.round(price * 0.98),
+    payableAmount: price,
     status: 'delivered',
     deliveredAt,
   });
@@ -77,8 +75,6 @@ describe('returnService.requestReturn — eligibility', () => {
       seller: seller._id,
       items: [{ productId: product._id, productTitle: product.title, quantity: 1, price: 500, total: 500 }],
       subtotal: 500,
-      commissionPercent: 2,
-      commissionAmount: 10,
       payableAmount: 490,
       status: 'processing',
     });
@@ -288,8 +284,6 @@ describe('returnService — multi-seller order, partial eligibility', () => {
       seller: sellerA._id,
       items: [{ productId: productA._id, productTitle: productA.title, quantity: 1, price: 1000, total: 1000 }],
       subtotal: 1000,
-      commissionPercent: 2,
-      commissionAmount: 20,
       payableAmount: 980,
       status: 'delivered',
       deliveredAt: new Date(),
@@ -302,8 +296,6 @@ describe('returnService — multi-seller order, partial eligibility', () => {
       seller: sellerB._id,
       items: [{ productId: productB._id, productTitle: productB.title, quantity: 1, price: 500, total: 500 }],
       subtotal: 500,
-      commissionPercent: 2,
-      commissionAmount: 10,
       payableAmount: 490,
       status: 'shipped',
     });

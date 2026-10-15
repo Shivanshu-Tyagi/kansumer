@@ -25,6 +25,9 @@ export const ProductListingPage = () => {
   const dispatch = useDispatch<AppDispatch>();
   const [searchParams, setSearchParams] = useSearchParams();
   const { products, brands, loading, loadingMore, pagination, error } = useSelector((state: RootState) => state.products);
+  // `loading` is false on the very first render, before the fetch effect has run —
+  // without this the page flashes "No products match" before the skeleton.
+  const [hasFetched, setHasFetched] = useState(false);
   const categories = CATEGORIES;
   const [showFilters, setShowFilters] = useState(false);
   const [facets, setFacets] = useState<{ categories: { category: string; count: number }[]; brands: { brand: string; count: number }[] }>({ categories: [], brands: [] });
@@ -131,7 +134,7 @@ export const ProductListingPage = () => {
 
   // Any filter/sort/search change starts over at page 1 and replaces the grid.
   useEffect(() => {
-    dispatch(fetchProducts(buildParams(1)));
+    dispatch(fetchProducts(buildParams(1))).finally(() => setHasFetched(true));
   }, [dispatch, buildParams]);
 
   // Filter-sidebar counts follow search/price/featured (and the other dimension)
@@ -402,7 +405,7 @@ export const ProductListingPage = () => {
           </aside>
 
           <div>
-            {loading ? (
+            {(loading || !hasFetched) && products.length === 0 ? (
               <ProductGridSkeleton count={8} className={gridClass} />
             ) : error && products.length === 0 ? (
               <div className="rounded-lg border border-dashed border-[var(--destructive)]/30 p-16 text-center" role="alert">
@@ -415,7 +418,8 @@ export const ProductListingPage = () => {
                 </Button>
               </div>
             ) : products.length > 0 ? (
-              <div className={gridClass}>
+              // On a refetch the current products stay put (dimmed) instead of being swapped for skeletons
+              <div className={`${gridClass} transition-opacity duration-200 ${loading && !loadingMore ? 'opacity-60' : 'opacity-100'}`} aria-busy={loading}>
                 {products.map((product) => (
                   <ProductCard key={product._id || product.id} product={product} />
                 ))}

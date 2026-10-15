@@ -7,6 +7,7 @@ const { authenticate, authorize } = require('../middleware/auth');
 
 router.post('/', authenticate, validate(createOrderSchema), orderController.createOrder);
 router.get('/', authenticate, orderController.getUserOrders);
+router.get('/export', authenticate, authorize('admin', 'superadmin'), orderController.exportAllOrders);
 router.get('/all', authenticate, authorize('admin', 'superadmin'), orderController.getAllOrders);
 router.post('/apply-coupon', authenticate, validate(applyCouponSchema), orderController.applyCoupon);
 

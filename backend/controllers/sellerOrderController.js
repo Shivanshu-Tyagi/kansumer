@@ -1,9 +1,19 @@
 const sellerOrderService = require('../services/sellerOrderService');
+const { sendCsv } = require('../utils/csv');
 
 const getMine = async (req, res, next) => {
   try {
     const result = await sellerOrderService.getMine(req.user._id, req.query);
     res.json({ success: true, ...result });
+  } catch (error) {
+    next(error);
+  }
+};
+
+const exportMine = async (req, res, next) => {
+  try {
+    const { headers, rows } = await sellerOrderService.exportMine(req.user._id, req.query);
+    sendCsv(res, 'orders', headers, rows);
   } catch (error) {
     next(error);
   }
@@ -61,4 +71,4 @@ const trackShipment = async (req, res, next) => {
   }
 };
 
-module.exports = { getMine, getOne, updateStatus, createShipment, retryAwb, trackShipment };
+module.exports = { getMine, exportMine, getOne, updateStatus, createShipment, retryAwb, trackShipment };

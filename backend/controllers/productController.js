@@ -1,6 +1,9 @@
 const productService = require('../services/productService');
 const bulkUploadService = require('../services/bulkUploadService');
 
+// Who is asking — lets the service show a seller/admin their own non-approved products
+const viewer = (req) => (req.user ? { user: req.user, userType: req.userType } : null);
+
 const createProduct = async (req, res, next) => {
   try {
     const product = await productService.createProduct(req.body, {
@@ -32,7 +35,7 @@ const getProducts = async (req, res, next) => {
 
 const getProductById = async (req, res, next) => {
   try {
-    const product = await productService.getProductById(req.params.id);
+    const product = await productService.getProductById(req.params.id, viewer(req));
     res.json({
       success: true,
       data: product
@@ -44,7 +47,7 @@ const getProductById = async (req, res, next) => {
 
 const getProductBySlug = async (req, res, next) => {
   try {
-    const product = await productService.getProductBySlug(req.params.slug);
+    const product = await productService.getProductBySlug(req.params.slug, viewer(req));
     res.json({
       success: true,
       data: product
@@ -65,6 +68,7 @@ const updateProduct = async (req, res, next) => {
       // re-approve their own rejected product
       delete req.body.status;
       delete req.body.rejectionReason;
+      delete req.body.reviewedAt;
     }
     const product = await productService.updateProduct(req.params.id, req.body, req.user);
     res.json({
@@ -97,12 +101,44 @@ const uploadProducts = async (req, res, next) => {
       });
     }
 
-    const result = await bulkUploadService.bulkUploadProducts(req.file.buffer, req.user._id);
+    const result = await bulkUploadService.bulkUploadProducts(req.file.buffer, req.user._id, req.body?.brandId || null);
     
     res.json({
       success: true,
       data: result
     });
+  } catch (error) {
+    next(error);
+  }
+};
+
+const { sendCsv } = require('../utils/csv');
+
+const exportProducts = async (req, res, next) => {
+  try {
+    const sellerId = req.user?.role === 'seller' ? req.user._id : null;
+    const isStaff = ['admin', 'superadmin'].includes(req.userType);
+    const { headers, rows } = await productService.exportProducts(req.query, sellerId, { isStaff });
+    sendCsv(res, 'products', headers, rows);
+  } catch (error) {
+    next(error);
+  }
+};
+
+const exportInventory = async (req, res, next) => {
+  try {
+    const sellerId = req.user?.role === 'seller' ? req.user._id : null;
+    const { headers, rows } = await productService.exportInventory(req.query, sellerId);
+    sendCsv(res, 'inventory', headers, rows);
+  } catch (error) {
+    next(error);
+  }
+};
+
+const getModerationCounts = async (req, res, next) => {
+  try {
+    const sellerId = req.user?.role === 'seller' ? req.user._id : null;
+    res.json({ success: true, data: await productService.getModerationCounts(sellerId) });
   } catch (error) {
     next(error);
   }
@@ -167,23 +203,20 @@ const getNewArrivals = async (req, res, next) => {
 const updateProductStatus = async (req, res, next) => {
   try {
     const { status } = req.body;
-    if (!['pending', 'approved', 'rejected'].includes(status)) {
+    if (!['pending', 'approved', 'rejected', 'blocked'].includes(status)) {
       return res.status(400).json({
         success: false,
-        message: 'status must be one of pending, approved, rejected'
+        message: 'status must be one of pending, approved, rejected, blocked'
       });
     }
     const reason = typeof req.body.reason === 'string' ? req.body.reason.trim() : '';
-    if (status === 'rejected' && !reason) {
+    if ((status === 'rejected' || status === 'blocked') && !reason) {
       return res.status(400).json({
         success: false,
-        message: 'A reason is required when rejecting a product'
+        message: `A reason is required when ${status === 'blocked' ? 'blocking' : 'rejecting'} a product`
       });
     }
-    const product = await productService.updateProduct(req.params.id, {
-      status,
-      rejectionReason: status === 'rejected' ? reason : undefined
-    });
+    const product = await productService.setModerationStatus(req.params.id, status, reason);
     res.json({
       success: true,
       data: product
@@ -195,6 +228,9 @@ const updateProductStatus = async (req, res, next) => {
 
 module.exports = {
   getFacets,
+  exportProducts,
+  exportInventory,
+  getModerationCounts,
   createProduct,
   getProducts,
   getProductById,

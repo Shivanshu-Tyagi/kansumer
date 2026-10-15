@@ -2,6 +2,7 @@ import React from 'react';
 import type { StepProps } from '../StepShell';
 import { StepShell, FieldGrid } from '../StepShell';
 import { TextField, SelectField } from '../FormField';
+import { usePincodeLookup } from '../../../hooks/usePincodeLookup';
 import { INDIAN_STATES } from '../../../data/onboardingConstants';
 import { PATTERNS, checkFormat, required, type FieldErrors } from '../../../utils/onboardingUtils';
 
@@ -17,6 +18,14 @@ export function AddressStep({ profile, fieldErrors, saving, onSave, onBack, onNe
     country: a.country || 'India',
   });
   const [form, setForm] = React.useState(init);
+  // Fill city and state from the pincode; the state must be one of the listed names
+  const pinTyped = React.useRef(false);
+  const pin = usePincodeLookup(form.pincode, (info) => {
+    if (!pinTyped.current) return; // a saved address keeps its own wording
+    const state = INDIAN_STATES.find((s) => s.toLowerCase() === info.state.toLowerCase());
+    setForm((f) => ({ ...f, city: info.city, state: state || f.state }));
+  });
+
   const [errors, setErrors] = React.useState<FieldErrors>({});
 
   const addressKey = JSON.stringify(profile.registeredAddress || null);
@@ -33,7 +42,7 @@ export function AddressStep({ profile, fieldErrors, saving, onSave, onBack, onNe
     e.line1 = required(form.line1);
     e.city = required(form.city);
     e.state = required(form.state);
-    e.pincode = checkFormat(form.pincode, PATTERNS.pincode, 'Enter a valid 6-digit pincode', true);
+    e.pincode = checkFormat(form.pincode, PATTERNS.pincode, 'Enter a valid 6-digit pincode', true) || (pin.status === 'invalid' ? pin.message : pin.status === 'checking' ? 'Checking pincode…' : '');
     Object.keys(e).forEach((k) => !e[k] && delete e[k]);
     setErrors(e);
     return Object.keys(e).length === 0;
@@ -82,10 +91,11 @@ export function AddressStep({ profile, fieldErrors, saving, onSave, onBack, onNe
             label="Pincode"
             required
             value={form.pincode}
-            onChange={(v) => set('pincode')(v.replace(/\D/g, '').slice(0, 6))}
+            onChange={(v) => { pinTyped.current = true; set('pincode')(v.replace(/\D/g, '').slice(0, 6)); }}
             inputMode="numeric"
             maxLength={6}
-            error={err('pincode')}
+            hint={pin.status === 'checking' ? 'Checking pincode…' : pin.status === 'valid' ? 'City and state filled in from the pincode' : undefined}
+            error={err('pincode') || (pin.status === 'invalid' ? pin.message : undefined)}
             disabled={locked}
           />
           <TextField id="addr-city" label="City" required value={form.city} onChange={set('city')} error={err('city')} disabled={locked} />

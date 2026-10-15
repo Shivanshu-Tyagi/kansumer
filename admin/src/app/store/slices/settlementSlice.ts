@@ -5,7 +5,6 @@ export interface SellerSummary {
   _id: string;
   seller: { _id: string; name: string; businessName?: string; email: string };
   totalSales: number;
-  totalCommission: number;
   pendingPayable: number;
 }
 

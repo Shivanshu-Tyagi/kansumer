@@ -9,3 +9,10 @@ export const getImageUrl = (imagePath: string | null | undefined) => {
   if (imagePath.startsWith('http')) return imagePath;
   return `${API_ORIGIN}/uploads/${imagePath}`;
 };
+
+/** Absolute URL for a path the API itself serves (e.g. the signed links to a seller's private documents). */
+export const apiFileUrl = (path: string | null | undefined) => {
+  if (!path) return '';
+  if (path.startsWith('http')) return path;
+  return `${API_ORIGIN}${path.startsWith('/') ? '' : '/'}${path}`;
+};

@@ -4,7 +4,6 @@ import { AppDispatch, RootState } from '../store';
 import {
   fetchSettings,
   updateShopSettings,
-  updateBankDetails,
 } from '../store/slices/settingsSlice';
 import { Card, CardContent, CardHeader, CardTitle } from '../components/ui/card';
 import { Button } from '../components/ui/button';
@@ -12,7 +11,7 @@ import { Input } from '../components/ui/input';
 import { Label } from '../components/ui/label';
 import { Textarea } from '../components/ui/textarea';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '../components/ui/tabs';
-import { Store, CreditCard, KeyRound, ClipboardCheck } from 'lucide-react';
+import { Store, KeyRound, ClipboardCheck } from 'lucide-react';
 import { Link } from 'react-router';
 import { toast } from 'sonner';
 import { authAPI } from '../services/endpoints';
@@ -20,7 +19,7 @@ import { saveTokens } from '../services/api';
 
 export function Settings() {
   const dispatch = useDispatch<AppDispatch>();
-  const { shop, bank, loading } = useSelector((state: RootState) => state.settings);
+  const { shop, loading } = useSelector((state: RootState) => state.settings);
 
   const [shopForm, setShopForm] = React.useState({
     shopName: '',
@@ -28,13 +27,6 @@ export function Settings() {
     contactEmail: '',
     contactPhone: '',
     address: '',
-  });
-
-  const [bankForm, setBankForm] = React.useState({
-    accountHolderName: '',
-    accountNumber: '',
-    bankName: '',
-    ifscCode: '',
   });
 
   const [pwForm, setPwForm] = React.useState({ current: '', next: '', confirm: '' });
@@ -67,10 +59,7 @@ export function Settings() {
     if (shop) {
       setShopForm(shop);
     }
-    if (bank) {
-      setBankForm(bank);
-    }
-  }, [shop, bank]);
+  }, [shop]);
 
   const handleShopSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -79,16 +68,6 @@ export function Settings() {
       toast.success('Shop settings updated successfully');
     } catch (error) {
       toast.error('Failed to update shop settings');
-    }
-  };
-
-  const handleBankSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    try {
-      await dispatch(updateBankDetails(bankForm)).unwrap();
-      toast.success('Bank details updated successfully');
-    } catch (error) {
-      toast.error('Failed to update bank details');
     }
   };
 
@@ -118,7 +97,6 @@ export function Settings() {
       <Tabs defaultValue="shop" className="w-full">
         <TabsList>
           <TabsTrigger value="shop">Shop Settings</TabsTrigger>
-          <TabsTrigger value="bank">Bank Details</TabsTrigger>
           <TabsTrigger value="security">Security</TabsTrigger>
         </TabsList>
 
@@ -207,72 +185,6 @@ export function Settings() {
           </Card>
         </TabsContent>
 
-        <TabsContent value="bank" className="mt-6">
-          <Card>
-            <CardHeader>
-              <CardTitle className="flex items-center gap-2">
-                <CreditCard className="h-5 w-5" />
-                Bank Account Details
-              </CardTitle>
-            </CardHeader>
-            <CardContent>
-              <form onSubmit={handleBankSubmit} className="space-y-4">
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                  <div className="space-y-2">
-                    <Label htmlFor="accountHolderName">Account Holder Name *</Label>
-                    <Input
-                      id="accountHolderName"
-                      value={bankForm.accountHolderName}
-                      onChange={(e) =>
-                        setBankForm({ ...bankForm, accountHolderName: e.target.value })
-                      }
-                      required
-                    />
-                  </div>
-
-                  <div className="space-y-2">
-                    <Label htmlFor="accountNumber">Account Number *</Label>
-                    <Input
-                      id="accountNumber"
-                      value={bankForm.accountNumber}
-                      onChange={(e) =>
-                        setBankForm({ ...bankForm, accountNumber: e.target.value })
-                      }
-                      required
-                    />
-                  </div>
-
-                  <div className="space-y-2">
-                    <Label htmlFor="bankName">Bank Name *</Label>
-                    <Input
-                      id="bankName"
-                      value={bankForm.bankName}
-                      onChange={(e) =>
-                        setBankForm({ ...bankForm, bankName: e.target.value })
-                      }
-                      required
-                    />
-                  </div>
-
-                  <div className="space-y-2">
-                    <Label htmlFor="ifscCode">IFSC Code *</Label>
-                    <Input
-                      id="ifscCode"
-                      value={bankForm.ifscCode}
-                      onChange={(e) =>
-                        setBankForm({ ...bankForm, ifscCode: e.target.value })
-                      }
-                      required
-                    />
-                  </div>
-                </div>
-
-                <Button type="submit">Save Bank Details</Button>
-              </form>
-            </CardContent>
-          </Card>
-        </TabsContent>
-
         <TabsContent value="security" className="mt-6">
           <Card>
             <CardHeader>
@@ -302,7 +214,8 @@ export function Settings() {
                 <Button type="submit" disabled={pwSaving}>{pwSaving ? 'Updating…' : 'Update password'}</Button>
                 <p className="text-xs text-muted-foreground">
                   Changing your password signs you out on every other device. Payouts are handled from the{' '}
-                  <Link to="/settlement" className="underline">Settlement</Link> page.
+                  <Link to="/settlement" className="underline">Settlement</Link> page, and your payout account is managed under{' '}
+                  <Link to="/bank-details" className="underline">Bank Details</Link>.
                 </p>
               </form>
             </CardContent>

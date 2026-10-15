@@ -1,14 +1,18 @@
 const XLSX = require('xlsx');
 const Product = require('../models/Product');
 const Brand = require('../models/Brand');
+const { blockReason } = require('../utils/brandRequirements');
+const SellerProfile = require('../models/SellerProfile');
 const { createSlug, parseNumber } = require('../utils/helpers');
+const { listingProblems } = require('../utils/listingRules');
 const CATEGORIES = require('../utils/categoryData');
 
 const VALID_CATEGORIES = new Set(CATEGORIES.map((c) => c.category));
 
-// Every row is listed under the uploading seller's own verified brand —
-// a "Brand" column is no longer read even if present in the sheet, since a
-// seller can only ever list under the one brand tied to their account.
+// Every row is listed under one of the uploading seller's own verified brands.
+// An optional "Brand" column names it (matched against the seller's brands, ignoring
+// capitals). A blank cell uses the brand chosen for the whole upload, or the seller's
+// only brand; a seller with several brands must say which one.
 const REQUIRED_COLUMNS = [
   'Title', 'Short Description', 'Long Description', 'Category',
   'Subcategory', 'SKU', 'Price', 'Compare At Price', 'Cost', 'Stock',
@@ -41,6 +45,10 @@ const mapColumnName = (header) => {
     'compare at price': 'compareAtPrice',
     'compare price': 'compareAtPrice',
     'mrp': 'compareAtPrice',
+    'dispatch days': 'dispatchTimeDays',
+    'dispatch time days': 'dispatchTimeDays',
+    'return window days': 'returnWindowDays',
+    'return days': 'returnWindowDays',
     'cost': 'cost',
     'cost price': 'cost',
     'stock': 'stock',
@@ -112,6 +120,26 @@ const validateRow = (row, index, existingSkus, existingSlugs) => {
     errors.push(`Row ${index + 1}: Price is required`);
   }
 
+  // Same honesty rules as the product form (MRP required, price ≤ MRP, sensible text).
+  // Photos can't come from a spreadsheet, so they're not required here.
+  listingProblems(
+    { title, shortDescription, longDescription, price: parseNumber(price), compareAtPrice: parseNumber(compareAtPrice) },
+    { requireMrp: true }
+  ).forEach((p) => errors.push(`Row ${index + 1}: ${p.message}`));
+
+  // Optional per-product service levels. Blank = use the seller's own agreement defaults (filled in below).
+  const sla = (raw, label, max) => {
+    if (raw === undefined || raw === null || String(raw).trim() === '') return undefined;
+    const n = Number(raw);
+    if (!Number.isInteger(n) || n < 0 || n > max) {
+      errors.push(`Row ${index + 1}: ${label} must be a whole number from 0 to ${max}`);
+      return undefined;
+    }
+    return n;
+  };
+  const dispatchTimeDays = sla(normalizedRow.dispatchTimeDays, 'Dispatch Days', 30);
+  const returnWindowDays = sla(normalizedRow.returnWindowDays, 'Return Window Days', 90);
+
   if (existingSkus.has(sku?.toString().toUpperCase())) {
     errors.push(`Row ${index + 1}: SKU "${sku}" already exists in database`);
   }
@@ -142,6 +170,9 @@ const validateRow = (row, index, existingSkus, existingSlugs) => {
       stock: parseNumber(stock) || 0,
       weight: parseNumber(weight) || 0,
       weightUnit: weightUnit?.toString().toLowerCase() || 'kg',
+      dispatchTimeDays,
+      returnWindowDays,
+      brandCell: normalizedRow.brand,
       metaTitle: metaTitle?.toString().trim() || '',
       metaDescription: metaDescription?.toString().trim() || '',
       slug: slug?.toString().trim().toLowerCase() || createSlug(title)
@@ -149,17 +180,46 @@ const validateRow = (row, index, existingSkus, existingSlugs) => {
   };
 };
 
-const bulkUploadProducts = async (fileBuffer, sellerId) => {
+const bulkUploadProducts = async (fileBuffer, sellerId, defaultBrandId = null) => {
   if (!sellerId) {
     throw new Error('Seller is required for bulk upload');
   }
 
-  const brand = await Brand.findOne({ seller: sellerId });
-  if (!brand || brand.verificationStatus !== 'verified' || !brand.isActive) {
+  const sellerBrands = await Brand.find({ seller: sellerId }).select('+authorisation');
+  const usable = (b) => !blockReason(b);
+  if (!sellerBrands.some(usable)) {
     const error = new Error('Your brand must be verified by admin before you can bulk upload products');
     error.statusCode = 403;
     throw error;
   }
+  const byName = new Map(sellerBrands.map((b) => [b.name.trim().toLowerCase(), b]));
+  let defaultBrand = null;
+  if (defaultBrandId) {
+    defaultBrand = sellerBrands.find((b) => String(b._id) === String(defaultBrandId));
+    if (!defaultBrand) {
+      const error = new Error('The brand chosen for this upload is not one of your brands');
+      error.statusCode = 400;
+      throw error;
+    }
+    if (!usable(defaultBrand)) {
+      const error = new Error('"' + defaultBrand.name + '" is not verified yet, so products cannot be listed under it');
+      error.statusCode = 403;
+      throw error;
+    }
+  } else if (sellerBrands.length === 1) {
+    defaultBrand = sellerBrands[0];
+  }
+  // Which of the seller's brands a row belongs to; returns { brand } or { error }
+  const brandForRow = (cell) => {
+    const wanted = String(cell ?? '').trim();
+    if (!wanted) {
+      return defaultBrand ? { brand: defaultBrand } : { error: 'Brand is required: you have several brands, so name one in the Brand column' };
+    }
+    const found = byName.get(wanted.toLowerCase());
+    if (!found) return { error: 'Brand "' + wanted + '" is not one of your brands' };
+    if (!usable(found)) return { error: 'Brand "' + wanted + '" is not verified yet' };
+    return { brand: found };
+  };
 
   const workbook = XLSX.read(fileBuffer, { type: 'buffer' });
   const sheetName = workbook.SheetNames[0];
@@ -192,10 +252,14 @@ const bulkUploadProducts = async (fileBuffer, sellerId) => {
     if (isValid && !VALID_CATEGORIES.has(productData.category)) {
       errors.push(`Row ${index + 1}: Category "${productData.category}" is not one of the platform's categories`);
     }
+    const picked = brandForRow(productData.brandCell);
+    if (picked.error) errors.push(`Row ${index + 1}: ${picked.error}`);
+    delete productData.brandCell;
     // Run the real model validation per row (price/stock/weight bounds, enums)
     // so one bad row is reported by row number instead of failing the whole batch
     if (errors.length === 0) {
-      const modelError = new Product({ ...productData, seller: sellerId, brand: brand._id }).validateSync();
+      productData.brand = picked.brand._id;
+      const modelError = new Product({ ...productData, seller: sellerId }).validateSync();
       if (modelError) {
         Object.values(modelError.errors).forEach((e) => errors.push(`Row ${index + 1}: ${e.message}`));
       }
@@ -209,8 +273,21 @@ const bulkUploadProducts = async (fileBuffer, sellerId) => {
   });
 
   if (validProducts.length > 0) {
+    // Every imported product gets explicit service levels: the row's own, else the seller's agreement defaults
+    const profile = await SellerProfile.findOne({ user: sellerId }, 'agreement.sla.dispatchTimeDays agreement.sla.returnWindowDays pickupLocations').lean();
+    // Imported stock starts in the seller's default warehouse (the seller can split it later)
+    const homes = (profile?.pickupLocations || []).filter((l) => l.isActive !== false);
+    const home = homes.find((l) => l.isDefault) || homes[0];
+    const defaultDispatch = profile?.agreement?.sla?.dispatchTimeDays ?? 2;
+    const defaultReturn = profile?.agreement?.sla?.returnWindowDays ?? 7;
     await Product.insertMany(
-      validProducts.map((p) => ({ ...p, seller: sellerId, brand: brand._id })),
+      validProducts.map((p) => ({
+        ...p,
+        dispatchTimeDays: p.dispatchTimeDays ?? defaultDispatch,
+        returnWindowDays: p.returnWindowDays ?? defaultReturn,
+        ...(home ? { stockByLocation: [{ locationId: home.locationId, variantSku: null, stock: p.stock || 0 }] } : {}),
+        seller: sellerId,
+      })),
     );
   }
 

@@ -134,6 +134,7 @@ export const categoryAPI = {
 // admin only reviews, corrects, or suspends them.
 export const brandAPI = {
   getAll: (status?: string) => api.get('/brands', { params: status ? { status } : undefined }),
+  getOne: (id: string) => api.get(`/brands/${id}`),
   update: (id: string, data: any) => api.put(`/brands/${id}`, data),
   review: (id: string, status: string, reason?: string) => api.patch(`/brands/${id}/review`, { status, reason }),
   setCuration: (id: string, isCurated: boolean, curationNote?: string) =>
@@ -166,6 +167,7 @@ export const productAPI = {
   getById: (id: string) => api.get(`/products/${id}`),
   updateStatus: (id: string, status: string, reason?: string) => api.patch(`/products/${id}/status`, { status, reason }),
   update: (id: string, data: any) => api.put(`/products/${id}`, data),
+  moderationCounts: () => api.get('/products/moderation-counts'),
 };
 
 export const orderAPI = {
@@ -209,11 +211,11 @@ export const reviewAPI = {
   updateStatus: (id: string, status: string) => api.patch(`/reviews/${id}/status`, { status }),
 };
 
-// Marketplace-wide business rules (commission %, settlement cycle; see backend
+// Marketplace-wide business rules (settlement cycle; see backend
 // routes/platformSettings.js for where later rules like dispatch SLA land)
 export const settingsAPI = {
   get: () => api.get('/settings'),
-  update: (data: { commissionPercent?: number; settlementCycleDays?: number; complaintSlaHours?: number; returnResponseHours?: number; refundResponseHours?: number; slaViolationsBeforeAdminAlert?: number; slaViolationsBeforeFlag?: number; supportEmail?: string }) =>
+  update: (data: { settlementCycleDays?: number; complaintSlaHours?: number; returnResponseHours?: number; refundResponseHours?: number; slaViolationsBeforeAdminAlert?: number; slaViolationsBeforeFlag?: number; supportEmail?: string }) =>
     api.put('/settings', data),
 };
 
@@ -242,6 +244,14 @@ export const complaintsAPI = {
   addMessage: (id: string, message: string) => api.post(`/complaints/${id}/messages`, { message }),
   escalate: (id: string) => api.patch(`/complaints/${id}/escalate`),
   resolve: (id: string, resolution?: string) => api.patch(`/complaints/${id}/resolve`, { resolution }),
+};
+
+// Seller support tickets (see backend services/ticketService.js). Messages with `internal: true` are private notes.
+export const ticketsAPI = {
+  getAll: (params?: any) => api.get('/admin/tickets', { params }),
+  addMessage: (id: string, message: string, internal = false) => api.post(`/admin/tickets/${id}/messages`, { message, internal }),
+  update: (id: string, patch: { priority?: string; assign?: 'me' | null }) => api.patch(`/admin/tickets/${id}`, patch),
+  resolve: (id: string, resolution: string) => api.patch(`/admin/tickets/${id}/resolve`, { resolution }),
 };
 
 export const integrationsAPI = {

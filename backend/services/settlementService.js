@@ -27,12 +27,6 @@ const accrueForDelivery = async (sellerOrder) => {
             type: 'sale',
             amount: sellerOrder.subtotal,
           },
-          {
-            seller: sellerOrder.seller,
-            sellerOrder: sellerOrder._id,
-            type: 'commission',
-            amount: -sellerOrder.commissionAmount,
-          },
         ],
         { session, ordered: true },
       );
@@ -62,14 +56,13 @@ const getSellerLedger = async (sellerId) => {
   const payouts = await Payout.find({ seller: sellerId }).sort({ createdAt: -1 });
 
   const totalSales = round2(entries.filter((e) => e.type === 'sale').reduce((s, e) => s + e.amount, 0));
-  const totalCommission = round2(entries.filter((e) => e.type === 'commission').reduce((s, e) => s + e.amount, 0));
   const totalPaid = round2(payouts.filter((p) => p.status === 'paid').reduce((s, p) => s + p.totalPayable, 0));
   const pendingPayable = round2(entries.filter((e) => !e.payout).reduce((s, e) => s + e.amount, 0));
 
   return {
     entries,
     payouts,
-    summary: { totalSales, totalCommission, totalPaid, pendingPayable },
+    summary: { totalSales, totalPaid, pendingPayable },
   };
 };
 
@@ -80,7 +73,6 @@ const getAllSellerSummaries = async () => {
       $group: {
         _id: '$seller',
         totalSales: { $sum: { $cond: [{ $eq: ['$type', 'sale'] }, '$amount', 0] } },
-        totalCommission: { $sum: { $cond: [{ $eq: ['$type', 'commission'] }, '$amount', 0] } },
         pendingPayable: { $sum: { $cond: [{ $eq: ['$payout', null] }, '$amount', 0] } },
       },
     },
@@ -90,7 +82,6 @@ const getAllSellerSummaries = async () => {
       $project: {
         seller: { _id: '$seller._id', name: '$seller.name', businessName: '$seller.businessName', email: '$seller.email' },
         totalSales: 1,
-        totalCommission: 1,
         pendingPayable: 1,
       },
     },

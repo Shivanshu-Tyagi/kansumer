@@ -9,13 +9,14 @@ const mongoose = require('mongoose');
 const platformSettingsSchema = new mongoose.Schema(
   {
     singleton: { type: String, required: true, unique: true, default: 'default' },
-    commissionPercent: { type: Number, required: true, default: 2, min: 0, max: 100 },
     // Days a seller's earnings sit after delivery before they're eligible for
     // payout — a holdback in case of returns/disputes (see settlementService.js).
     settlementCycleDays: { type: Number, required: true, default: 14, min: 0, max: 90 },
     // Hours a seller has to respond to a complaint before it's flagged
     // overdue for admin to step in (see complaintService.js — there's no
     // background job to auto-escalate, this is only computed on read).
+    // Hours the platform has to send its first reply to a seller's support ticket before it is flagged overdue
+    ticketFirstResponseHours: { type: Number, required: true, default: 24, min: 1, max: 336 },
     complaintSlaHours: { type: Number, required: true, default: 48, min: 1, max: 336 },
     // Same idea, for a return request sitting at 'requested' with no
     // seller decision yet (see returnService.js).

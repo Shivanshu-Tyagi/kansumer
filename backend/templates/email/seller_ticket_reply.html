@@ -1,0 +1,4 @@
+<h2 style="margin:0 0 12px;">New reply on {{ticket.number}}</h2>
+<p>Hi {{user.name}}, the admin replied to your ticket <strong>{{ticket.subject}}</strong>:</p>
+<p style="background:#f4f4f5;border-radius:8px;padding:14px 16px;margin:16px 0;">{{message}}</p>
+{{#if sellerPortalUrl}}<p style="margin:24px 0;"><a href="{{sellerPortalUrl}}/support" style="display:inline-block;background:#1d4ed8;color:#ffffff;text-decoration:none;font-weight:600;padding:12px 22px;border-radius:8px;">Reply</a></p>{{/if}}

@@ -22,7 +22,7 @@ const getWishlist = async (userId) => {
 
 const addItem = async (userId, productId) => {
   const product = await Product.findById(productId);
-  if (!product) throw httpError('Product not found', 404);
+  if (!product || product.status !== 'approved') throw httpError('Product not found', 404);
 
   let wishlist = await Wishlist.findOne({ userId });
   if (!wishlist) {

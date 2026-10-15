@@ -14,6 +14,7 @@ router.get('/:id', authenticate, controller.getOne);
 // The message thread is shared by customer/seller/admin — loadForActor in
 // complaintService scopes who's allowed to post (see there for the checks)
 router.post('/:id/messages', authenticate, controller.addMessage);
+router.post('/:id/reopen', authenticate, controller.reopen);
 
 // Escalation is admin-only — a seller resolving their own complaint doesn't
 // need "escalation", it needs PATCH .../resolve on routes/sellerComplaints.js

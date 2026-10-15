@@ -52,6 +52,18 @@ export const addComplaintMessage = createAsyncThunk(
   }
 );
 
+export const reopenComplaint = createAsyncThunk(
+  'complaints/reopen',
+  async ({ id, reason }, { rejectWithValue }) => {
+    try {
+      const response = await complaintsAPI.reopen(id, reason);
+      return response.data.data || response.data;
+    } catch (error) {
+      return rejectWithValue(error.response?.data?.message || 'Failed to reopen complaint');
+    }
+  }
+);
+
 const initialState = {
   items: [],
   current: null,
@@ -107,6 +119,9 @@ const complaintsSlice = createSlice({
         upsert(state, action.payload);
       })
       .addCase(addComplaintMessage.fulfilled, (state, action) => {
+        upsert(state, action.payload);
+      })
+      .addCase(reopenComplaint.fulfilled, (state, action) => {
         upsert(state, action.payload);
       });
   },

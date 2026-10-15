@@ -1,7 +1,9 @@
 import React from 'react';
 import { Check, AlertCircle, Circle } from 'lucide-react';
 import type { OnboardingProgress, StepKey } from '../../types/onboarding';
-import { STEP_ORDER, STEP_TITLES } from '../../data/onboardingConstants';
+import { useSelector } from 'react-redux';
+import type { RootState } from '../../store';
+import { OPTIONAL_STEPS, STEP_ORDER, STEP_TITLES } from '../../data/onboardingConstants';
 import { cn } from '../ui/utils';
 
 type AnyStep = StepKey | 'review';
@@ -15,6 +17,7 @@ interface Props {
 /** Vertical stepper with completion state per step. */
 export function StepNav({ current, progress, onSelect }: Props) {
   const byKey = new Map(progress?.steps.map((s) => [s.key, s]) || []);
+  const brandCount = useSelector((state: RootState) => state.sellerBrand.brands.length);
   const allDone = !!progress?.isComplete;
 
   return (
@@ -22,8 +25,10 @@ export function StepNav({ current, progress, onSelect }: Props) {
       {STEP_ORDER.map((key, idx) => {
         const isReview = key === 'review';
         const step = isReview ? null : byKey.get(key as StepKey);
-        const complete = isReview ? allDone : !!step?.complete;
-        const touched = !isReview && step && !step.complete && step.missing.length < 99; // always show "pending" dot
+        const optional = OPTIONAL_STEPS.includes(key);
+        // Optional steps are not in the KYC progress: they read as done once the seller has added something
+        const complete = isReview ? allDone : optional ? key === 'brands' && brandCount > 0 : !!step?.complete;
+        const touched = !isReview && !optional && step && !step.complete && step.missing.length < 99; // always show "pending" dot
         const active = current === key;
         const meta = STEP_TITLES[key];
 
@@ -65,8 +70,10 @@ export function StepNav({ current, progress, onSelect }: Props) {
                     ? 'Ready to submit'
                     : 'Finish all steps first'
                   : complete
-                    ? 'Completed'
-                    : step && step.missing.length
+                    ? optional ? `${brandCount} added` : 'Completed'
+                    : optional
+                      ? 'Optional'
+                      : step && step.missing.length
                       ? `${step.missing.length} item${step.missing.length > 1 ? 's' : ''} pending`
                       : 'Pending'}
               </span>

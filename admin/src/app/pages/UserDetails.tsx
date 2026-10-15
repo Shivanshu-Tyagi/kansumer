@@ -1,3 +1,4 @@
+import { SortHead, useSort } from '../components/SortHeader';
 import React, { useEffect, useState } from 'react';
 import { useParams, useNavigate } from 'react-router';
 import { userAPI, orderAPI } from '../services/api';
@@ -19,6 +20,12 @@ export function UserDetails() {
   const navigate = useNavigate();
   const [user, setUser] = useState<any>(null);
   const [orders, setOrders] = useState<any[]>([]);
+  const orderSort = useSort(orders, {
+    id: (o: any) => o.orderNumber || o._id,
+    status: (o: any) => o.orderStatus || '',
+    amount: (o: any) => o.finalAmount || 0,
+    date: (o: any) => new Date(o.createdAt).getTime(),
+  }, { amount: 'desc', date: 'desc' });
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
@@ -81,7 +88,7 @@ export function UserDetails() {
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
         {/* Profile Card */}
         <div className="lg:col-span-1 space-y-6">
-          <Card className="border-gray-200 shadow-sm">
+          <Card className="gap-0 border-gray-200 shadow-sm">
             <CardContent className="p-8">
               <div className="flex flex-col items-center text-center">
                 <div className="h-20 w-20 rounded-full bg-blue-50 border-4 border-white shadow-md flex items-center justify-center text-blue-600 text-2xl font-bold mb-4 uppercase">
@@ -125,7 +132,7 @@ export function UserDetails() {
             </CardContent>
           </Card>
 
-          <Card className="border-gray-200 shadow-sm overflow-hidden">
+          <Card className="gap-0 border-gray-200 shadow-sm overflow-hidden">
             <CardHeader className="border-b border-gray-100 bg-gray-50/30 p-4">
               <CardTitle className="text-sm font-bold flex items-center gap-2">
                 <MapPin className="h-4 w-4 text-blue-600" />
@@ -165,7 +172,7 @@ export function UserDetails() {
 
         {/* Order History */}
         <div className="lg:col-span-2">
-          <Card className="border-gray-200 shadow-sm overflow-hidden">
+          <Card className="gap-0 border-gray-200 shadow-sm overflow-hidden">
             <CardHeader className="border-b border-gray-100 bg-gray-50/30 p-6">
               <div className="flex items-center justify-between">
                 <CardTitle className="text-base font-semibold flex items-center gap-2">
@@ -182,14 +189,14 @@ export function UserDetails() {
                 <Table>
                   <TableHeader>
                     <TableRow className="bg-gray-50/50 hover:bg-gray-50/50 border-gray-100">
-                      <TableHead className="font-semibold py-4 pl-6 text-xs uppercase tracking-wider">Order ID</TableHead>
-                      <TableHead className="font-semibold text-xs uppercase tracking-wider">Status</TableHead>
-                      <TableHead className="font-semibold text-xs uppercase tracking-wider">Amount</TableHead>
-                      <TableHead className="font-semibold text-right pr-6 text-xs uppercase tracking-wider">Date</TableHead>
+                      <SortHead label="Order ID" sortKey="id" sort={orderSort.sort} onSort={orderSort.toggle} className="font-semibold py-4 pl-6 text-xs uppercase tracking-wider" />
+                      <SortHead label="Status" sortKey="status" sort={orderSort.sort} onSort={orderSort.toggle} className="font-semibold text-xs uppercase tracking-wider" />
+                      <SortHead label="Amount" sortKey="amount" sort={orderSort.sort} onSort={orderSort.toggle} className="font-semibold text-xs uppercase tracking-wider" />
+                      <SortHead label="Date" sortKey="date" sort={orderSort.sort} onSort={orderSort.toggle} className="font-semibold pr-6 text-xs uppercase tracking-wider" align="right" />
                     </TableRow>
                   </TableHeader>
                   <TableBody>
-                    {orders.map((order) => (
+                    {orderSort.rows.map((order) => (
                       <TableRow key={order._id} className="hover:bg-gray-50/50 transition-colors border-gray-100">
                         <TableCell className="py-4 pl-6">
                           <p className="text-xs font-bold text-blue-600">

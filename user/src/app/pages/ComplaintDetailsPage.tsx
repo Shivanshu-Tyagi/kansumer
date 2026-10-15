@@ -1,13 +1,14 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useParams, Link, useNavigate } from 'react-router';
 import { useDispatch, useSelector } from 'react-redux';
 import { AppDispatch, RootState } from '../store';
-import { fetchComplaintById, addComplaintMessage } from '../store/complaintsSlice';
+import { fetchComplaintById, addComplaintMessage, reopenComplaint } from '../store/complaintsSlice';
 import { ArrowLeft, Send, XCircle, CheckCircle2 } from 'lucide-react';
 import { Button } from '../components/ui/button';
 import { Textarea } from '../components/ui/textarea';
 import { OrderTimelineSkeleton } from '../components/Skeletons';
 import { toast } from 'sonner';
+import { clockTime, progressLine } from '../utils/complaintTime';
 
 const CATEGORY_LABEL: Record<string, string> = {
   product_quality: 'Product Quality',
@@ -30,6 +31,11 @@ export const ComplaintDetailsPage = () => {
   const { current: complaint, loading, error } = useSelector((state: RootState) => state.complaints);
   const [reply, setReply] = useState('');
   const [sending, setSending] = useState(false);
+  const endRef = useRef<HTMLDivElement>(null);
+  const msgCount = (complaint as any)?.messages?.length ?? 0;
+  useEffect(() => { endRef.current?.scrollIntoView({ block: 'nearest' }); }, [msgCount]);
+  const [reopening, setReopening] = useState(false);
+  const [reason, setReason] = useState('');
 
   useEffect(() => {
     if (id) dispatch(fetchComplaintById(id));
@@ -43,6 +49,21 @@ export const ComplaintDetailsPage = () => {
       setReply('');
     } catch (err: any) {
       toast.error(err || 'Failed to send message');
+    } finally {
+      setSending(false);
+    }
+  };
+
+  const handleReopen = async () => {
+    if (!id || reason.trim().length < 5) return;
+    setSending(true);
+    try {
+      await dispatch(reopenComplaint({ id, reason: reason.trim() })).unwrap();
+      setReason('');
+      setReopening(false);
+      toast.success('Complaint reopened — the seller has been told');
+    } catch (err: any) {
+      toast.error(err || 'Could not reopen this complaint');
     } finally {
       setSending(false);
     }
@@ -94,8 +115,9 @@ export const ComplaintDetailsPage = () => {
 
         <div className="bg-white rounded-lg border border-[var(--border)] p-8 md:p-12 shadow-sm">
           <div className="mb-8 pb-8 border-b border-[var(--border)]">
-            <p className="text-xs font-bold uppercase tracking-widest text-[var(--muted-foreground)] mb-2">What you told us</p>
+            <p className="text-xs font-bold uppercase tracking-widest text-[var(--muted-foreground)] mb-2">What you told us · {clockTime(c.createdAt)}</p>
             <p className="text-[var(--foreground)] font-medium">{c.description}</p>
+            <p className="mt-4 text-sm font-semibold text-[var(--foreground)]/70">{progressLine(c)}{c.reopenCount ? ` · reopened ${c.reopenCount}×` : ''}</p>
             {c.isOverdue && (
               <span className="inline-block mt-4 bg-red-100 text-red-700 rounded-full px-3 py-1.5 text-xs font-bold uppercase tracking-wider">
                 Taking longer than usual — flagged for our team
@@ -117,19 +139,31 @@ export const ComplaintDetailsPage = () => {
                 }`}
               >
                 <p className="text-[10px] font-bold uppercase tracking-widest opacity-60 mb-1">
-                  {m.authorType === 'customer' ? 'You' : m.authorType}
+                  {m.authorType === 'customer' ? 'You' : m.authorType === 'admin' ? 'Our team' : 'Seller'} · {clockTime(m.createdAt)}
                 </p>
-                <p className="font-medium">{m.message}</p>
+                <p className="font-medium whitespace-pre-line">{m.message}</p>
               </div>
             ))}
           </div>
 
+          <div ref={endRef} />
           {c.status === 'resolved' ? (
             <div className="bg-green-50 border border-green-100 rounded-lg p-6 flex items-start gap-4">
               <CheckCircle2 className="h-6 w-6 text-green-600 shrink-0 mt-0.5" />
               <div>
                 <p className="text-sm font-bold uppercase tracking-widest text-green-700 mb-1">Resolution</p>
                 <p className="text-green-900 font-medium">{c.resolution || 'This complaint has been marked resolved.'}</p>
+                {reopening ? (
+                  <div className="mt-4 space-y-3">
+                    <Textarea value={reason} onChange={(e) => setReason(e.target.value)} placeholder="What is still wrong?" className="min-h-[80px] rounded-xl bg-white" />
+                    <div className="flex gap-3">
+                      <Button onClick={handleReopen} disabled={sending || reason.trim().length < 5} className="rounded-xl font-bold">Reopen complaint</Button>
+                      <Button variant="ghost" onClick={() => setReopening(false)} className="rounded-xl font-bold">Cancel</Button>
+                    </div>
+                  </div>
+                ) : (
+                  <button onClick={() => setReopening(true)} className="mt-3 text-sm font-bold text-green-800 underline underline-offset-2">Not fixed? Reopen this complaint</button>
+                )}
               </div>
             </div>
           ) : (

@@ -120,7 +120,7 @@ export const AccountHomePage = () => {
         <h1 className="font-display text-3xl md:text-4xl text-[var(--foreground)] tracking-tight mb-10">Here's where things stand</h1>
 
         {ordersLoading && !orders.length ? (
-          <div className="bg-white rounded-lg border border-[var(--border)] p-10 shadow-sm animate-pulse h-40" />
+          <div className="skeleton rounded-lg border border-[var(--border)] h-40" />
         ) : primaryOrder ? (
           <div className="bg-white rounded-lg border border-[var(--border)] p-8 shadow-sm mb-4">
             <div className="flex items-start justify-between gap-4 mb-2">

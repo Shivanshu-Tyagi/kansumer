@@ -17,8 +17,8 @@ const getSettings = async () => {
   );
 };
 
-const getCommissionPercent = async () => (await getSettings()).commissionPercent;
 const getSettlementCycleDays = async () => (await getSettings()).settlementCycleDays;
+const getTicketFirstResponseHours = async () => (await getSettings()).ticketFirstResponseHours;
 const getComplaintSlaHours = async () => (await getSettings()).complaintSlaHours;
 const getReturnResponseHours = async () => (await getSettings()).returnResponseHours;
 const getRefundResponseHours = async () => (await getSettings()).refundResponseHours;
@@ -32,11 +32,11 @@ const getSlaViolationThresholds = async () => {
 
 const updateSettings = async (updates, adminId) => {
   const settings = await getSettings();
-  if (updates.commissionPercent !== undefined) {
-    settings.commissionPercent = updates.commissionPercent;
-  }
   if (updates.settlementCycleDays !== undefined) {
     settings.settlementCycleDays = updates.settlementCycleDays;
+  }
+  if (updates.ticketFirstResponseHours !== undefined) {
+    settings.ticketFirstResponseHours = updates.ticketFirstResponseHours;
   }
   if (updates.complaintSlaHours !== undefined) {
     settings.complaintSlaHours = updates.complaintSlaHours;
@@ -63,8 +63,8 @@ const updateSettings = async (updates, adminId) => {
 
 module.exports = {
   getSettings,
-  getCommissionPercent,
   getSettlementCycleDays,
+  getTicketFirstResponseHours,
   getComplaintSlaHours,
   getReturnResponseHours,
   getRefundResponseHours,

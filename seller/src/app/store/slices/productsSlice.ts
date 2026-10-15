@@ -44,16 +44,30 @@ export const fetchProducts = createAsyncThunk(
   }
 );
 
-export const addProduct = createAsyncThunk('products/addProduct', async (product: Partial<Product>) => {
-  console.log('Sending product data:', product);
-  const response = await productAPI.create(product);
-  console.log('Create response:', response);
-  return response.data.data;
+// The server explains exactly what's wrong (MRP missing, price above MRP …) — pass that
+// through instead of letting the thunk collapse it into a generic failure.
+const reasonFrom = (error: any, fallback: string): string => {
+  const data = error?.response?.data;
+  const detail = data?.errors?.map((e: any) => e.message).join(' ');
+  return detail || data?.message || fallback;
+};
+
+export const addProduct = createAsyncThunk('products/addProduct', async (product: Partial<Product>, { rejectWithValue }) => {
+  try {
+    const response = await productAPI.create(product);
+    return response.data.data;
+  } catch (error: any) {
+    return rejectWithValue(reasonFrom(error, 'Failed to add product'));
+  }
 });
 
-export const updateProduct = createAsyncThunk('products/updateProduct', async ({ id, data }: { id: string; data: Partial<Product> }) => {
-  const response = await productAPI.update(id, data);
-  return response.data.data;
+export const updateProduct = createAsyncThunk('products/updateProduct', async ({ id, data }: { id: string; data: Partial<Product> }, { rejectWithValue }) => {
+  try {
+    const response = await productAPI.update(id, data);
+    return response.data.data;
+  } catch (error: any) {
+    return rejectWithValue(reasonFrom(error, 'Failed to update product'));
+  }
 });
 
 export const deleteProduct = createAsyncThunk('products/deleteProduct', async (id: string) => {

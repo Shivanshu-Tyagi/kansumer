@@ -19,6 +19,7 @@ import {
   Wallet,
   RotateCcw,
   MessageSquare,
+  LifeBuoy,
 } from 'lucide-react';
 
 interface NavItem {
@@ -39,6 +40,7 @@ const navItems: NavItem[] = [
   { name: 'Settlements', path: '/settlements', icon: Wallet },
   { name: 'Returns', path: '/returns', icon: RotateCcw },
   { name: 'Complaints', path: '/complaints', icon: MessageSquare },
+  { name: 'Seller Tickets', path: '/tickets', icon: LifeBuoy },
   { name: 'Reports', path: '/reports', icon: BarChart3 },
   { name: 'Coupons', path: '/coupons', icon: Ticket },
   { name: 'Tax Settings', path: '/tax', icon: Receipt },

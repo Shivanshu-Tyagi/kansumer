@@ -1,3 +1,4 @@
+import { getImageUrl } from '../utils/imageHelper';
 import { Link } from 'react-router';
 import { ArrowRight, Sparkles } from 'lucide-react';
 import { ProductCard } from './ProductCard';
@@ -33,7 +34,7 @@ export const BrandSpotlight = ({ brand }: { brand: SpotlightBrand | null }) => {
             <div className="flex items-center gap-4 mb-6">
               {brand.logo && (
                 <div className="h-16 w-16 rounded-2xl bg-white/10 border border-white/10 flex items-center justify-center overflow-hidden shrink-0">
-                  <ImageWithFallback src={brand.logo} alt={brand.name} className="w-full h-full object-cover" />
+                  <ImageWithFallback src={getImageUrl(brand.logo)} alt={brand.name} className="w-full h-full object-cover" />
                 </div>
               )}
               <h2 className="font-display text-3xl md:text-4xl font-semibold tracking-tight">

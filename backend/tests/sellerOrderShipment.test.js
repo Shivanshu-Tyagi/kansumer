@@ -38,8 +38,6 @@ const makeSellerOrder = async ({ shipmentId, awb } = {}) => {
     seller: seller._id,
     items: [{ productId: product._id, productTitle: product.title, quantity: 1, price: 500, total: 500 }],
     subtotal: 500,
-    commissionPercent: 2,
-    commissionAmount: 10,
     payableAmount: 490,
     status: 'processing',
     shipmentId,

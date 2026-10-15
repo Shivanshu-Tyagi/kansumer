@@ -4,7 +4,7 @@ const mongoose = require('mongoose');
  * SellerOrder
  * A customer checkout with products from N sellers creates one parent Order
  * plus N of these — one per seller, each with its own status, shipment and
- * commission. This is what makes multi-vendor carts actually isolated:
+ * payout. This is what makes multi-vendor carts actually isolated:
  * a seller can only ever see/act on their own SellerOrder, never the whole
  * Order (see services/sellerOrderService.js).
  */
@@ -20,6 +20,9 @@ const sellerOrderItemSchema = new mongoose.Schema(
     quantity: { type: Number, required: true },
     price: { type: Number, required: true },
     total: { type: Number, required: true },
+    // Which warehouses this line's units were taken from, so a cancel or return puts them back in
+    // the same place. Empty for products that don't track stock by warehouse.
+    allocations: { type: [{ _id: false, locationId: String, quantity: Number }], default: undefined },
   },
   { _id: false },
 );
@@ -51,9 +54,7 @@ const sellerOrderSchema = new mongoose.Schema(
     items: { type: [sellerOrderItemSchema], required: true },
 
     subtotal: { type: Number, required: true },
-    // Stamped at creation so a later admin rate change never rewrites history.
-    commissionPercent: { type: Number, required: true },
-    commissionAmount: { type: Number, required: true },
+    // What this seller is owed for the order: the items' subtotal (no platform deduction).
     payableAmount: { type: Number, required: true },
 
     status: { type: String, enum: STATUSES, default: 'pending' },
@@ -79,7 +80,7 @@ const sellerOrderSchema = new mongoose.Schema(
     // creation (see sellerOrderService.createShipment). `pickupLocationName`
     // is a snapshot, not a live lookup: if the seller later renames or
     // deletes that location, this order still shows what it was called at
-    // the time, same reasoning as stamping `commissionPercent` above.
+    // the time, same reasoning as the other snapshots on this document.
     //
     // IMPORTANT: this does NOT mean per-location inventory exists. Product
     // stock (Product.stock) is one global number for the seller's whole
@@ -91,6 +92,9 @@ const sellerOrderSchema = new mongoose.Schema(
     // field assuming it exists.
     pickupLocationId: { type: String, default: null },
     pickupLocationName: { type: String, default: null },
+    // True when this order's items could not all come from one warehouse: the seller must pack from
+    // more than one place (see inventoryService.claimStock).
+    fulfilmentSplit: { type: Boolean, default: false },
 
     // Stamped at creation from the seller's SellerProfile.agreement.sla.dispatchTimeDays
     // (see orderService.createOrder) — the clock starts at order placement,
@@ -103,6 +107,11 @@ const sellerOrderSchema = new mongoose.Schema(
     // for the read-time isDispatchOverdue flag, which doesn't wait for the
     // sweep to tick).
     dispatchDeadline: { type: Date },
+    // Snapshot of the return window (days after delivery) that applied when the
+    // order was placed: the strictest window among this seller's items. Stamped
+    // so a seller editing a product later can't change an existing customer's
+    // right to return. Absent on older orders → falls back to the seller default.
+    returnWindowDays: { type: Number, min: 0, max: 90 },
     slaViolatedAt: { type: Date },
   },
   { timestamps: true },

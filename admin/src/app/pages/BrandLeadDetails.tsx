@@ -160,7 +160,7 @@ export function BrandLeadDetails() {
 
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
         <div className="lg:col-span-1 space-y-6">
-          <Card className="border-gray-200 shadow-sm">
+          <Card className="gap-0 border-gray-200 shadow-sm">
             <CardHeader className="border-b border-gray-100 bg-gray-50/30 p-4">
               <CardTitle className="text-sm font-bold flex items-center gap-2">
                 <Target className="h-4 w-4 text-blue-600" /> Pipeline Status
@@ -181,7 +181,7 @@ export function BrandLeadDetails() {
             </CardContent>
           </Card>
 
-          <Card className="border-gray-200 shadow-sm">
+          <Card className="gap-0 border-gray-200 shadow-sm">
             <CardHeader className="border-b border-gray-100 bg-gray-50/30 p-4">
               <CardTitle className="text-sm font-bold flex items-center gap-2">
                 <Link2 className="h-4 w-4 text-green-600" /> Link to Brand
@@ -215,7 +215,7 @@ export function BrandLeadDetails() {
         </div>
 
         <div className="lg:col-span-2">
-          <Card className="border-gray-200 shadow-sm">
+          <Card className="gap-0 border-gray-200 shadow-sm">
             <CardContent className="p-8 space-y-6">
               <div className="grid grid-cols-2 gap-6">
                 <div className="space-y-2">

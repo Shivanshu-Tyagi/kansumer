@@ -190,7 +190,7 @@ describe('variant products — seller API', () => {
     await createBrand(seller._id);
     const token = tokenFor(seller);
     const body = (sku, vsku, title = 'Hoodie') => ({
-      title, shortDescription: 's', longDescription: 'l', category: 'Clothing, Fashion, Accessories, Jewellery, Luggage & Shoes',
+      title, shortDescription: 'A sturdy everyday item for daily use.', longDescription: 'A sturdy everyday item made from quality materials, with clear sizing and care details for buyers.', compareAtPrice: 1500, images: ['product-test.jpg'], dispatchTimeDays: 2, returnWindowDays: 7, category: 'Clothing, Fashion, Accessories, Jewellery, Luggage & Shoes',
       sku, price: 1000, stock: 0,
       options: [{ name: 'Size', values: ['S', 'M'] }],
       variants: [

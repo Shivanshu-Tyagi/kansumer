@@ -57,6 +57,14 @@ const removeCartItem = async (req, res, next) => {
   }
 };
 
+const getShipping = async (req, res, next) => {
+  try {
+    res.json({ success: true, data: await cartService.shippingQuote(req.user._id) });
+  } catch (error) {
+    next(error);
+  }
+};
+
 const clearCart = async (req, res, next) => {
   try {
     const cart = await cartService.clearCart(req.user._id);
@@ -74,5 +82,6 @@ module.exports = {
   addToCart,
   updateCartItem,
   removeCartItem,
-  clearCart
+  clearCart,
+  getShipping
 };

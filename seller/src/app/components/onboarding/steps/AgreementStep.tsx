@@ -15,7 +15,7 @@ const AGREEMENT_POINTS = [
   'I will dispatch orders within the committed dispatch SLA and honour the return window declared below.',
   'I will issue GST-compliant invoices where applicable and pay all taxes due on my sales.',
   'I will not list counterfeit, prohibited or restricted products and will comply with KANSUMER\'s listing policies.',
-  'KANSUMER may deduct its commission, shipping and other agreed charges before settling payouts to my registered bank account.',
+  'KANSUMER may deduct shipping and other agreed charges before settling payouts to my registered bank account.',
   'KANSUMER may suspend the account for policy violations, fraud, or repeated SLA breaches.',
 ];
 
@@ -27,6 +27,8 @@ export function AgreementStep({ profile, fieldErrors, saving, onSave, onBack, on
     acceptedSellerAgreement: !!a.acceptedSellerAgreement,
     dispatchTimeDays: s.dispatchTimeDays ?? 2,
     returnWindowDays: s.returnWindowDays ?? 7,
+    freeDelivery: !!s.freeDelivery?.enabled,
+    freeDeliveryMin: s.freeDelivery?.minOrderAmount ? String(s.freeDelivery.minOrderAmount) : '',
     workingDays: s.workingDays && s.workingDays.length ? s.workingDays : ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'],
     returnPolicy: s.returnPolicy || '',
     supportEmail: s.supportEmail || '',
@@ -57,6 +59,7 @@ export function AgreementStep({ profile, fieldErrors, saving, onSave, onBack, on
       e.dispatchTimeDays = 'Enter 0–30 days';
     if (form.returnWindowDays === null || form.returnWindowDays === undefined || Number.isNaN(form.returnWindowDays) || form.returnWindowDays < 0 || form.returnWindowDays > 90)
       e.returnWindowDays = 'Enter 0–90 days';
+    if (form.freeDelivery && !(Number(form.freeDeliveryMin) > 0)) e.freeDeliveryMin = 'Enter the order amount from which delivery is free';
     if (form.workingDays.length === 0) e.workingDays = 'Select at least one working day';
     e.supportEmail = checkFormat(form.supportEmail, PATTERNS.email, 'Enter a valid email');
     e.supportPhone = checkFormat(form.supportPhone, PATTERNS.mobile, 'Enter a valid 10-digit mobile');
@@ -76,6 +79,7 @@ export function AgreementStep({ profile, fieldErrors, saving, onSave, onBack, on
           dispatchTimeDays: Number(form.dispatchTimeDays),
           returnWindowDays: Number(form.returnWindowDays),
           workingDays: form.workingDays,
+          freeDelivery: { enabled: form.freeDelivery, minOrderAmount: form.freeDelivery ? Number(form.freeDeliveryMin) : 0 },
           returnPolicy: form.returnPolicy,
           supportEmail: form.supportEmail,
           supportPhone: form.supportPhone,
@@ -113,6 +117,30 @@ export function AgreementStep({ profile, fieldErrors, saving, onSave, onBack, on
             disabled={locked}
           />
         </FieldGrid>
+        <div className="rounded-lg border p-4 space-y-3">
+          <label className="flex items-start gap-3 cursor-pointer">
+            <Checkbox checked={form.freeDelivery} onCheckedChange={(v) => set('freeDelivery')(v === true)} disabled={locked} className="mt-0.5" />
+            <span>
+              <span className="block text-sm font-medium">Offer free delivery on larger orders</span>
+              <span className="block text-xs text-muted-foreground">Customers are told when they are close to it. It applies when your items in the cart reach the amount below; a cart with several sellers is free only if all of them offer it.</span>
+            </span>
+          </label>
+          {form.freeDelivery && (
+            <FieldGrid cols={2}>
+              <TextField
+                id="sla-free-delivery"
+                label="Free delivery on and above (₹)"
+                required
+                type="number"
+                value={form.freeDeliveryMin}
+                onChange={(v) => set('freeDeliveryMin')(v)}
+                hint="Value of your items in the order"
+                error={err('freeDeliveryMin')}
+                disabled={locked}
+              />
+            </FieldGrid>
+          )}
+        </div>
         <div className="space-y-1.5">
           <p className="text-sm font-medium">
             Working days <span className="text-[var(--destructive)]">*</span>

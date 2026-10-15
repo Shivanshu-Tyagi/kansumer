@@ -1,3 +1,4 @@
+import { getImageUrl } from '../utils/imageHelper';
 import { useState, useEffect, useMemo } from 'react';
 import { Link } from 'react-router';
 import { Award, ArrowRight, AlertTriangle } from 'lucide-react';
@@ -135,7 +136,7 @@ export const BrandsPage = () => {
                       >
                         <div className="h-16 w-16 rounded-lg bg-[var(--secondary)] border border-[var(--border)] flex items-center justify-center overflow-hidden shrink-0">
                           {brand.logo ? (
-                            <ImageWithFallback src={brand.logo} alt={brand.name} className="w-full h-full object-cover" />
+                            <ImageWithFallback src={getImageUrl(brand.logo)} alt={brand.name} className="w-full h-full object-cover" />
                           ) : (
                             <Award className="h-7 w-7 text-[var(--border)]" />
                           )}

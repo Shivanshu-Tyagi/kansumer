@@ -111,23 +111,58 @@ const productSchema = new mongoose.Schema({
     }],
     default: []
   },
+  // Where the stock physically is: one row per (warehouse, variant). `locationId` is one of the
+  // seller's SellerProfile.pickupLocations. When rows exist they are the source of truth and the
+  // pre-validate hook below derives every stock total from them (variant.stock and `stock`), so the
+  // storefront keeps reading the totals unchanged. `variantSku` is null for a product without
+  // variants. A product with no rows is a legacy one: totals only, no warehouse tracking.
+  stockByLocation: {
+    type: [{
+      _id: false,
+      locationId: { type: String, required: true, trim: true },
+      variantSku: { type: String, uppercase: true, trim: true, default: null },
+      stock: { type: Number, required: true, min: 0, validate: { validator: Number.isInteger, message: 'Stock must be a whole number' } }
+    }],
+    default: []
+  },
   seller: {
     type: mongoose.Schema.Types.ObjectId,
     ref: 'User',
     required: true
   },
   status: {
-    // Seller + brand are approved once at onboarding (see Brand.verificationStatus);
-    // products self-publish on creation and this only reflects later admin moderation.
+    // Seller-created products start 'pending' and only reach the storefront once
+    // an admin approves them. 'rejected' = failed review (seller may fix and
+    // resubmit, which sets it back to 'pending'); 'blocked' = admin took it
+    // down (e.g. policy violation) and only an admin can lift it.
     type: String,
-    enum: ['pending', 'approved', 'rejected'],
-    default: 'approved'
+    enum: ['pending', 'approved', 'rejected', 'blocked'],
+    default: 'pending'
   },
-  // Why an admin rejected this product — shown to the owning seller
+  // Why an admin rejected/blocked this product — shown to the owning seller
   rejectionReason: {
     type: String,
     trim: true,
     maxlength: 500
+  },
+  // When an admin last made an approve/reject/block decision
+  reviewedAt: {
+    type: Date
+  },
+  // Product-wise service levels, chosen by the seller when listing. Both are
+  // optional at the model level so legacy products keep working: an order falls
+  // back to the seller's agreement defaults when a product has none.
+  //  dispatchTimeDays — how fast this product ships (sets the order's ship-by deadline)
+  //  returnWindowDays — days after delivery it can be returned (0 = not returnable)
+  dispatchTimeDays: {
+    type: Number,
+    min: 0,
+    max: 30
+  },
+  returnWindowDays: {
+    type: Number,
+    min: 0,
+    max: 90
   },
   isActive: {
     type: Boolean,
@@ -181,7 +216,25 @@ productSchema.index({ 'variants.sku': 1 }, { sparse: true });
 // Keep the denormalized top-level price/stock in step with the variants, and
 // reject variant sets that don't line up with the declared options.
 productSchema.pre('validate', function (next) {
-  if (!this.variants || this.variants.length === 0) {
+  const rows = this.stockByLocation || [];
+  const hasVariants = this.variants && this.variants.length > 0;
+  if (rows.length) {
+    const keys = new Set();
+    for (const r of rows) {
+      const key = `${r.locationId}||${r.variantSku || ''}`;
+      if (keys.has(key)) return next(new Error('Each warehouse can only be listed once per product or variant'));
+      keys.add(key);
+    }
+    if (!hasVariants) {
+      if (rows.some((r) => r.variantSku)) return next(new Error('Warehouse stock refers to a variant this product does not have'));
+      this.stock = rows.reduce((sum, r) => sum + r.stock, 0);
+    } else {
+      const skus = new Set(this.variants.map((v) => v.sku));
+      if (rows.some((r) => !skus.has(r.variantSku))) return next(new Error('Warehouse stock refers to a variant this product does not have'));
+      for (const v of this.variants) v.stock = rows.filter((r) => r.variantSku === v.sku).reduce((sum, r) => sum + r.stock, 0);
+    }
+  }
+  if (!hasVariants) {
     this.options = [];
     return next();
   }

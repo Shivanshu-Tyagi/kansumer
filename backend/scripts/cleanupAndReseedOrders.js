@@ -10,7 +10,7 @@
  * (2) creates a small set of fresh, realistic orders through the REAL
  * order/status services (orderService.createOrder, cartService.addToCart,
  * sellerOrderService.updateStatus) rather than hand-crafting documents —
- * so commission calc, dispatch deadlines, and stock decrement are all
+ * so dispatch deadlines, and stock decrement are all
  * genuinely correct, not guessed. A couple of orders are also progressed
  * to 'delivered' and given a real ReturnCase / Complaint so those pages
  * have real content again too.

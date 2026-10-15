@@ -1,3 +1,4 @@
+import { getImageUrl } from '../utils/imageHelper';
 import { Link } from 'react-router';
 import { ArrowRight } from 'lucide-react';
 import { ProductCard } from './ProductCard';
@@ -59,7 +60,7 @@ export const CollectionSection = ({ collection, alt = false }: { collection: Res
               >
                 <div className="h-14 w-14 rounded-xl bg-[var(--secondary)] border border-[var(--border)] flex items-center justify-center overflow-hidden shrink-0">
                   {brand.logo ? (
-                    <ImageWithFallback src={brand.logo} alt={brand.name || ''} className="w-full h-full object-cover" />
+                    <ImageWithFallback src={getImageUrl(brand.logo)} alt={brand.name || ''} className="w-full h-full object-cover" />
                   ) : (
                     <span className="text-lg font-bold text-[var(--muted-foreground)]">{brand.name?.charAt(0)}</span>
                   )}

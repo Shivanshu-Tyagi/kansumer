@@ -8,6 +8,7 @@ import { Button } from '../components/ui/button';
 import { ImageWithFallback } from '../components/figma/ImageWithFallback';
 import { toast } from 'sonner';
 import { getImageUrl } from '../utils/imageHelper';
+import { useShippingQuote } from '../hooks/useShippingQuote';
 
 export const CartPage = () => {
   const navigate = useNavigate();
@@ -26,9 +27,9 @@ export const CartPage = () => {
   // line) — this used to show a ₹1000 threshold and a fabricated 12% "GST"
   // charge that the backend never actually applied, so the total shown
   // here didn't match what the order was actually charged.
-  const FREE_SHIPPING_THRESHOLD = 499;
   const subtotal = total;
-  const shipping = subtotal > FREE_SHIPPING_THRESHOLD ? 0 : 50;
+  const quote = useShippingQuote(subtotal, items.length);
+  const shipping = quote.cost;
   const finalTotal = subtotal + shipping;
 
   const handleUpdateQuantity = async (itemId: string, quantity: number) => {
@@ -237,7 +238,7 @@ export const CartPage = () => {
                 </div>
                 <div className="flex items-center gap-4 bg-white p-5 rounded-xl border border-[var(--border)]">
                     <div className="bg-[var(--accent-tint)] p-3 rounded-lg text-[var(--accent)]"><Truck className="h-5 w-5" /></div>
-                    <p className="text-sm font-semibold text-[var(--foreground)]">Free shipping over ₹{FREE_SHIPPING_THRESHOLD}</p>
+                    <p className="text-sm font-semibold text-[var(--foreground)]">Free shipping over ₹{quote.freeAbove}, or on the seller's own minimum</p>
                 </div>
             </div>
           </div>
@@ -274,7 +275,7 @@ export const CartPage = () => {
                 <div className="bg-[var(--accent-tint)] border border-[var(--accent-tint)] p-5 rounded-lg mb-8 flex items-start gap-4">
                     <div className="bg-white p-2 rounded-xl text-[var(--accent)]"><Truck className="h-5 w-5" /></div>
                     <p className="text-xs font-bold text-[var(--primary-hover)] leading-relaxed uppercase tracking-wider">
-                      Add ₹{(FREE_SHIPPING_THRESHOLD - subtotal).toLocaleString()} more to qualify for <span className="underline decoration-2">free shipping</span>
+                      Add ₹{Math.ceil(quote.amountToFree).toLocaleString()} more to qualify for <span className="underline decoration-2">free shipping</span>
                     </p>
                 </div>
               )}

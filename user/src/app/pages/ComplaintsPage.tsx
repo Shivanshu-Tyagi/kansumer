@@ -7,6 +7,7 @@ import { MessageSquare, ArrowRight, XCircle } from 'lucide-react';
 import { Button } from '../components/ui/button';
 import { OrderListSkeleton } from '../components/Skeletons';
 import { COMPLAINT_STATUS_LABEL } from '../utils/complaintStatus';
+import { progressLine } from '../utils/complaintTime';
 
 // Same semantic tokens as OrderStatusMarker — open (waiting on someone) is
 // a warning tone, escalated (our team has it) reads as active/primary, not
@@ -90,7 +91,7 @@ export const ComplaintsPage = () => {
               <Link
                 key={c._id}
                 to={`/complaints/${c._id}`}
-                className="block bg-white rounded-lg border border-[var(--border)] p-8 shadow-sm hover:shadow-xl hover:shadow-sm transition-all"
+                className="block bg-white rounded-lg border border-[var(--border)] p-6 sm:p-8 shadow-sm hover:border-[var(--primary)]/40 transition-colors"
               >
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                   <div>
@@ -103,6 +104,7 @@ export const ComplaintsPage = () => {
                     <p className="text-sm text-[var(--muted-foreground)] font-medium mt-1 line-clamp-1">
                       {c.description}
                     </p>
+                    <p className="text-xs font-semibold text-[var(--foreground)]/70 mt-2">{progressLine(c)}</p>
                   </div>
                   <div className="flex items-center gap-3">
                     <span className={`${STATUS_BADGE[c.status] || 'bg-gray-100 text-gray-700'} rounded-full px-3 py-1.5 text-xs font-bold uppercase tracking-wider`}>
@@ -117,7 +119,7 @@ export const ComplaintsPage = () => {
                   </div>
                 </div>
                 {c.status === 'resolved' && c.resolution && (
-                  <p className="text-sm text-[var(--success)] font-bold mt-4">Resolved: {c.resolution}</p>
+                  <p className="text-sm text-[var(--success)] font-bold mt-3 line-clamp-2">{c.resolution}</p>
                 )}
               </Link>
             ))}

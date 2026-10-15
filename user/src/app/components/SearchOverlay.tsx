@@ -169,7 +169,7 @@ export const SearchOverlay = ({ open, onOpenChange }: SearchOverlayProps) => {
                     }}
                   >
                     <div className="h-6 w-6 rounded-full overflow-hidden bg-[var(--secondary)] shrink-0">
-                      {b.logo && <ImageWithFallback src={b.logo} alt={b.name} className="w-full h-full object-cover" />}
+                      {b.logo && <ImageWithFallback src={getImageUrl(b.logo)} alt={b.name} className="w-full h-full object-cover" />}
                     </div>
                     {b.name}
                   </CommandItem>

@@ -27,7 +27,6 @@ export interface Payout {
 
 export interface SettlementSummary {
   totalSales: number;
-  totalCommission: number;
   totalPaid: number;
   pendingPayable: number;
 }

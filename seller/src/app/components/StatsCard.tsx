@@ -6,6 +6,8 @@ interface StatsCardProps {
   title: string;
   value: string | number;
   icon: LucideIcon;
+  /** Small explanatory line — what exactly this number counts */
+  hint?: string;
   trend?: {
     value: number;
     isPositive: boolean;
@@ -17,7 +19,7 @@ interface StatsCardProps {
  * different random icon color per card. Trend uses the shared semantic
  * success/destructive tokens, not ad hoc green-600/red-600.
  */
-export function StatsCard({ title, value, icon: Icon, trend }: StatsCardProps) {
+export function StatsCard({ title, value, icon: Icon, hint, trend }: StatsCardProps) {
   return (
     <Card>
       <CardContent className="p-6">
@@ -25,6 +27,7 @@ export function StatsCard({ title, value, icon: Icon, trend }: StatsCardProps) {
           <div>
             <p className="text-sm text-muted-foreground mb-1">{title}</p>
             <p className="text-2xl font-semibold font-mono text-foreground">{value}</p>
+            {hint && <p className="text-xs text-muted-foreground mt-1.5">{hint}</p>}
             {trend && (
               <p
                 className={`flex items-center gap-1 text-xs mt-1.5 font-medium ${

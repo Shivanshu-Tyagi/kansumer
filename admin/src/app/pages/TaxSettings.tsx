@@ -1,3 +1,4 @@
+import { SortHead, useSort } from '../components/SortHeader';
 import { useState, useEffect } from 'react';
 import { useSelector, useDispatch } from 'react-redux';
 import { RootState, AppDispatch } from '../store';
@@ -34,6 +35,13 @@ import { Card, CardContent, CardHeader, CardTitle } from '../components/ui/card'
 export function TaxSettings() {
   const dispatch = useDispatch<AppDispatch>();
   const { taxRules, loading } = useSelector((state: RootState) => state.tax);
+  const ruleSort = useSort(taxRules, {
+    name: (r: any) => r.name,
+    type: (r: any) => r.type,
+    rate: (r: any) => r.rate,
+    region: (r: any) => r.region || '',
+    applicable: (r: any) => r.applicableOn || '',
+  }, { rate: 'desc' });
   const [isDialogOpen, setIsDialogOpen] = useState(false);
   const [formData, setFormData] = useState({
     name: '',
@@ -99,7 +107,7 @@ export function TaxSettings() {
           ))}
       </div>
 
-      <Card className="border-gray-200 shadow-sm overflow-hidden">
+      <Card className="gap-0 border-gray-200 shadow-sm overflow-hidden">
         <CardHeader className="border-b border-gray-100 bg-gray-50/30">
           <div className="flex items-center justify-between">
             <CardTitle className="text-base font-semibold flex items-center gap-2">
@@ -119,16 +127,16 @@ export function TaxSettings() {
             <Table>
               <TableHeader>
                 <TableRow className="bg-gray-50/50 hover:bg-gray-50/50 border-gray-100">
-                  <TableHead className="py-4 pl-6 font-semibold">Rule Name</TableHead>
-                  <TableHead className="font-semibold">Type</TableHead>
-                  <TableHead className="font-semibold text-right">Rate %</TableHead>
-                  <TableHead className="font-semibold">Region</TableHead>
-                  <TableHead className="font-semibold">Applicability</TableHead>
+                  <SortHead label="Rule Name" sortKey="name" sort={ruleSort.sort} onSort={ruleSort.toggle} className="py-4 pl-6 font-semibold" />
+                  <SortHead label="Type" sortKey="type" sort={ruleSort.sort} onSort={ruleSort.toggle} className="font-semibold" />
+                  <SortHead label="Rate %" sortKey="rate" sort={ruleSort.sort} onSort={ruleSort.toggle} className="font-semibold" align="right" />
+                  <SortHead label="Region" sortKey="region" sort={ruleSort.sort} onSort={ruleSort.toggle} className="font-semibold" />
+                  <SortHead label="Applicability" sortKey="applicable" sort={ruleSort.sort} onSort={ruleSort.toggle} className="font-semibold" />
                   <TableHead className="font-semibold text-right pr-6">Actions</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {taxRules.map((rule) => (
+                {ruleSort.rows.map((rule) => (
                   <TableRow key={rule._id} className="hover:bg-gray-50/50 transition-colors border-gray-100">
                     <TableCell className="font-semibold text-gray-900 py-4 pl-6 uppercase tracking-tight">{rule.name}</TableCell>
                     <TableCell>

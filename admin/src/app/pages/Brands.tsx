@@ -1,35 +1,28 @@
+import { getImageUrl } from '../utils/imageHelper';
 import { useState, useEffect } from 'react';
 import { useSelector, useDispatch } from 'react-redux';
 import { RootState, AppDispatch } from '../store';
 import { fetchBrands, reviewBrand, updateBrandThunk, setCurationThunk, setSpotlightThunk, Brand, BrandVerificationStatus } from '../store/slices/brandSlice';
 import { brandAPI } from '../services/api';
-import { CheckCircle2, XCircle, Award, Loader2, Image as ImageIcon, Ban, RotateCcw, Globe, Sparkles, Star } from 'lucide-react';
+import { Search, X, MoreVertical, XCircle, Award, Image as ImageIcon, Ban, RotateCcw, Sparkles, Star } from 'lucide-react';
 import { Button } from '../components/ui/button';
 import { Input } from '../components/ui/input';
 import { Textarea } from '../components/ui/textarea';
 import { Label } from '../components/ui/label';
-import {
-  Dialog,
-  DialogContent,
-  DialogHeader,
-  DialogTitle,
-  DialogFooter,
-} from '../components/ui/dialog';
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from '../components/ui/table';
-import { Badge } from '../components/ui/badge';
-import { Card, CardContent, CardHeader, CardTitle } from '../components/ui/card';
-import { Tabs, TabsList, TabsTrigger } from '../components/ui/tabs';
+import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from '../components/ui/dialog';
 import { toast } from 'sonner';
+import { StatTiles } from '../components/StatTiles';
+import { BrandReviewPanel } from '../components/BrandReviewPanel';
+import { DotLabel } from '../components/DotLabel';
+import { SimpleDataList, ListColumn } from '../components/SimpleDataList';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../components/ui/select';
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '../components/ui/dropdown-menu';
+import { useScreenStats } from '../hooks/useScreenStats';
+import { Building2 as StatBuilding2, Hourglass as StatHourglass, BadgeCheck as StatBadgeCheck, Sparkles as StatSparkles } from 'lucide-react';
 
 const STATUS_TABS: { value: BrandVerificationStatus | 'all'; label: string }[] = [
   { value: 'all', label: 'All' },
+  { value: 'draft', label: 'Drafts' },
   { value: 'pending', label: 'Pending' },
   { value: 'under_review', label: 'Under review' },
   { value: 'verified', label: 'Verified' },
@@ -37,6 +30,7 @@ const STATUS_TABS: { value: BrandVerificationStatus | 'all'; label: string }[] =
 ];
 
 const STATUS_BADGE: Record<BrandVerificationStatus, { variant: any; label: string }> = {
+  draft: { variant: 'outline', label: 'Draft' },
   pending: { variant: 'secondary', label: 'Pending' },
   under_review: { variant: 'outline', label: 'Under review' },
   verified: { variant: 'default', label: 'Verified' },
@@ -46,6 +40,7 @@ const STATUS_BADGE: Record<BrandVerificationStatus, { variant: any; label: strin
 export function Brands() {
   const dispatch = useDispatch<AppDispatch>();
   const { brands, loading } = useSelector((state: RootState) => state.brand);
+  const stats = useScreenStats<{ total: number; awaitingReview: number; verified: number; rejected: number; curated: number }>('admin', 'brands', brands);
   const [tab, setTab] = useState<BrandVerificationStatus | 'all'>('all');
   const [rejectTarget, setRejectTarget] = useState<Brand | null>(null);
   const [rejectReason, setRejectReason] = useState('');
@@ -153,212 +148,156 @@ export function Brands() {
     }
   };
 
+  const [search, setSearch] = useState('');
+  const [reviewId, setReviewId] = useState<string | null>(null);
+  const term = search.trim().toLowerCase();
+  const rows = brands.filter((b: Brand) => !term || [b.name, b.category, b.website, b.owner?.businessName, b.owner?.name, b.owner?.email].some((v) => String(v || '').toLowerCase().includes(term)));
+  const tabTile = (key: BrandVerificationStatus | 'all') => ({ onClick: () => setTab(tab === key ? 'all' : key), active: tab === key });
+
+  const verdict = (b: Brand) => {
+    if (b.verificationStatus === 'verified' && !b.isActive) return { label: 'Suspended', dot: 'bg-slate-400', text: 'text-muted-foreground' };
+    return {
+      draft: { label: 'Draft', dot: 'bg-slate-400', text: 'text-muted-foreground' },
+      pending: { label: 'Pending', dot: 'bg-amber-500', text: 'text-amber-700' },
+      under_review: { label: 'Under review', dot: 'bg-amber-500', text: 'text-amber-700' },
+      verified: { label: 'Verified', dot: 'bg-emerald-500' },
+      rejected: { label: 'Rejected', dot: 'bg-rose-500', text: 'text-rose-700' },
+    }[b.verificationStatus];
+  };
+
+  const Actions = ({ b }: { b: Brand }) => {
+    const awaiting = b.verificationStatus === 'pending' || b.verificationStatus === 'under_review';
+    return (
+      <div className="flex items-center justify-end gap-1">
+        {/* Decisions are made in the review panel, where the proof is, never blind from the list */}
+        <Button size="sm" variant={awaiting ? 'default' : 'outline'} onClick={(e) => { e.stopPropagation(); setReviewId(b._id); }}>{awaiting ? 'Review' : 'Details'}</Button>
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>
+            <Button size="icon" variant="ghost" className="h-8 w-8 rounded-full" aria-label={`More actions for ${b.name}`} onClick={(e) => e.stopPropagation()}><MoreVertical className="h-4 w-4" /></Button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="end" className="w-52" onClick={(e) => e.stopPropagation()}>
+            {b.verificationStatus === 'verified' && (
+              b.isCurated
+                ? <DropdownMenuItem onClick={() => handleUncurate(b)}><Sparkles className="mr-2 h-4 w-4" />Remove from curation</DropdownMenuItem>
+                : <DropdownMenuItem onClick={() => { setCurateTarget(b); setCurationNote(''); }}><Sparkles className="mr-2 h-4 w-4" />Mark as curated</DropdownMenuItem>
+            )}
+            {b.verificationStatus === 'verified' && b.isCurated && (
+              b.isSpotlighted
+                ? <DropdownMenuItem onClick={() => handleUnspotlight(b)}><Star className="mr-2 h-4 w-4" />Remove from spotlight</DropdownMenuItem>
+                : <DropdownMenuItem onClick={() => { setSpotlightTarget(b); setSpotlightHeadline(`Meet ${b.name}`); setSpotlightNote(''); }}><Star className="mr-2 h-4 w-4" />Feature on homepage</DropdownMenuItem>
+            )}
+            {b.verificationStatus === 'verified' && <DropdownMenuItem onClick={() => setRejectTarget(b)}><XCircle className="mr-2 h-4 w-4" />Reject</DropdownMenuItem>}
+            <DropdownMenuItem onClick={() => handleToggleActive(b)}>
+              {b.isActive ? <Ban className="mr-2 h-4 w-4" /> : <RotateCcw className="mr-2 h-4 w-4" />}
+              {b.isActive ? 'Suspend brand' : 'Reinstate brand'}
+            </DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
+      </div>
+    );
+  };
+
+  const columns: ListColumn<Brand>[] = [
+    {
+      key: 'brand',
+      label: 'Brand',
+      sortValue: (b) => b.name.toLowerCase(),
+      render: (b) => (
+        <div className="flex items-center gap-3 min-w-0">
+          {b.logo ? (
+            <img src={getImageUrl(b.logo)} alt="" className="h-10 w-10 rounded-md object-cover border" />
+          ) : (
+            <div className="h-10 w-10 rounded-md bg-secondary border flex items-center justify-center text-muted-foreground"><ImageIcon className="h-4 w-4" /></div>
+          )}
+          <div className="min-w-0">
+            <p className="font-medium truncate max-w-[260px] flex items-center gap-1.5">
+              {b.name}
+              {b.isCurated && <span title={b.curationNote || 'Curated'}><Sparkles className="h-3.5 w-3.5 text-amber-500" /></span>}
+              {b.isSpotlighted && <span title="Homepage spotlight"><Star className="h-3.5 w-3.5 text-violet-500" /></span>}
+            </p>
+            <p className="text-xs text-muted-foreground truncate max-w-[260px]">
+              {b.owner && (b.owner.businessName || b.owner.name) ? <>by {b.owner.businessName || b.owner.name}{b.owner.brandCount > 1 && <span> · {b.owner.brandCount} brands</span>}</> : b.category || b.description || '—'}
+            </p>
+          </div>
+        </div>
+      ),
+    },
+    {
+      key: 'status',
+      label: 'Status',
+      className: 'w-56',
+      sortValue: (b) => ['pending', 'under_review', 'verified', 'rejected'].indexOf(b.verificationStatus),
+      render: (b) => (
+        <div>
+          <DotLabel {...verdict(b)} />
+          {b.verificationStatus === 'rejected' && b.rejectionReason && <p className="text-xs text-muted-foreground mt-0.5 ml-4 truncate max-w-[200px]" title={b.rejectionReason}>{b.rejectionReason}</p>}
+        </div>
+      ),
+    },
+    { key: 'actions', label: '', className: 'w-56', render: (b) => <Actions b={b} /> },
+  ];
+
   return (
     <div className="space-y-6">
       <div>
-        <h1 className="text-2xl font-semibold text-gray-900">Brand Verification</h1>
-        <p className="text-sm text-gray-500 mt-1">
-          Sellers submit one brand each from their own portal. Verify it here before their products can go live.
+        <h1 className="text-2xl font-semibold tracking-tight">Brands</h1>
+        <p className="text-sm text-muted-foreground mt-1">
+          A seller can run several brands, and each one is reviewed here on its own. Products can only go live under a verified brand.
+          {currentlySpotlighted ? <> Homepage spotlight: <span className="font-medium text-foreground">{currentlySpotlighted.name}</span>.</> : null}
         </p>
       </div>
 
-      <div className="flex items-center gap-3 rounded-xl border border-gray-100 bg-gray-50/50 px-4 py-3">
-        <Star className="h-4 w-4 text-amber-600 shrink-0" />
-        {currentlySpotlighted ? (
-          <p className="text-sm text-gray-700">
-            Currently spotlighted: <span className="font-semibold text-gray-900">{currentlySpotlighted.name}</span>
-          </p>
-        ) : (
-          <p className="text-sm text-gray-500">No brand is currently spotlighted on the homepage.</p>
-        )}
-      </div>
+      <StatTiles
+        tiles={[
+          { label: 'All brands', value: stats?.total, hint: stats ? `${stats.rejected} rejected` : undefined, icon: StatBuilding2, tone: 'neutral', onClick: () => setTab('all'), active: tab === 'all' },
+          { label: 'Awaiting review', value: stats?.awaitingReview, hint: 'Pending or under review', icon: StatHourglass, tone: (stats?.awaitingReview ?? 0) > 0 ? 'warning' : 'neutral', ...tabTile('pending') },
+          { label: 'Verified', value: stats?.verified, hint: 'Can list products', icon: StatBadgeCheck, tone: 'success', ...tabTile('verified') },
+          { label: 'Curated', value: stats?.curated, hint: 'Hand-picked by the team', icon: StatSparkles, tone: 'info' },
+        ]}
+      />
 
-      <Tabs value={tab} onValueChange={(v) => setTab(v as BrandVerificationStatus | 'all')}>
-        <TabsList>
-          {STATUS_TABS.map((t) => (
-            <TabsTrigger key={t.value} value={t.value}>{t.label}</TabsTrigger>
-          ))}
-        </TabsList>
-      </Tabs>
-
-      <Card className="border-gray-200 shadow-sm overflow-hidden">
-        <CardHeader className="border-b border-gray-100 bg-gray-50/30">
-          <div className="flex items-center justify-between">
-            <CardTitle className="text-base font-semibold flex items-center gap-2">
-              <Award className="h-4 w-4 text-blue-600" />
-              Brands
-            </CardTitle>
-            {loading && (
-              <div className="flex items-center gap-2 text-blue-600 text-sm font-medium">
-                <Loader2 className="h-4 w-4 animate-spin" />
-                Loading...
-              </div>
+      <div className="rounded-xl border bg-card">
+        <div className="flex flex-col gap-3 p-4 border-b md:flex-row md:items-center">
+          <div className="relative flex-1">
+            <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
+            <Input placeholder="Search by brand or category…" className="pl-9 pr-9 h-10" value={search} onChange={(e) => setSearch(e.target.value)} />
+            {search && (
+              <button type="button" onClick={() => setSearch('')} className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground" aria-label="Clear search"><X className="h-4 w-4" /></button>
             )}
           </div>
-        </CardHeader>
-        <CardContent className="p-0">
-          <Table>
-            <TableHeader>
-              <TableRow className="bg-gray-50/50 hover:bg-gray-50/50 border-gray-100">
-                <TableHead className="font-semibold py-4">Brand</TableHead>
-                <TableHead className="font-semibold">Category</TableHead>
-                <TableHead className="font-semibold">Status</TableHead>
-                <TableHead className="font-semibold">Active</TableHead>
-                <TableHead className="font-semibold">Curated</TableHead>
-                <TableHead className="font-semibold text-right">Actions</TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {brands.map((brand) => (
-                <TableRow key={brand._id} className="hover:bg-gray-50/50 transition-colors border-gray-100">
-                  <TableCell className="py-4">
-                    <div className="flex items-center gap-3">
-                      {brand.logo ? (
-                        <img
-                          src={brand.logo}
-                          alt={brand.name}
-                          className="w-10 h-10 rounded-lg object-cover border border-gray-200 shadow-sm"
-                        />
-                      ) : (
-                        <div className="w-10 h-10 rounded-lg bg-gray-100 flex items-center justify-center text-gray-400 border border-gray-200">
-                          <ImageIcon className="h-5 w-5" />
-                        </div>
-                      )}
-                      <div>
-                        <p className="font-semibold text-gray-900">{brand.name}</p>
-                        <p className="text-xs text-gray-500 max-w-xs truncate">{brand.description}</p>
-                        {brand.website && (
-                          <a
-                            href={brand.website}
-                            target="_blank"
-                            rel="noreferrer"
-                            className="text-xs text-blue-600 hover:underline inline-flex items-center gap-1 mt-0.5"
-                          >
-                            <Globe className="h-3 w-3" /> {brand.website.replace(/^https?:\/\//, '')}
-                          </a>
-                        )}
-                      </div>
-                    </div>
-                  </TableCell>
-                  <TableCell className="text-sm text-gray-600">{brand.category || '—'}</TableCell>
-                  <TableCell>
-                    <Badge variant={STATUS_BADGE[brand.verificationStatus].variant} className="rounded-full px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider">
-                      {STATUS_BADGE[brand.verificationStatus].label}
-                    </Badge>
-                    {brand.verificationStatus === 'rejected' && brand.rejectionReason && (
-                      <p className="text-xs text-red-500 mt-1 max-w-[180px]">{brand.rejectionReason}</p>
-                    )}
-                  </TableCell>
-                  <TableCell>
-                    <Badge variant={brand.isActive ? 'default' : 'secondary'} className="rounded-full px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider">
-                      {brand.isActive ? 'Active' : 'Suspended'}
-                    </Badge>
-                  </TableCell>
-                  <TableCell>
-                    {brand.isCurated ? (
-                      <Badge className="rounded-full px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider bg-amber-100 text-amber-800 hover:bg-amber-100">
-                        <Sparkles className="h-3 w-3 mr-1" /> Curated
-                      </Badge>
-                    ) : (
-                      <span className="text-xs text-gray-400">—</span>
-                    )}
-                  </TableCell>
-                  <TableCell className="text-right">
-                    <div className="flex gap-2 justify-end">
-                      {brand.verificationStatus === 'verified' && (
-                        brand.isCurated ? (
-                          <Button
-                            size="sm"
-                            variant="outline"
-                            onClick={() => handleUncurate(brand)}
-                            className="h-8 gap-1.5 text-amber-700 border-amber-200 hover:bg-amber-50"
-                            title="Remove from curation"
-                          >
-                            <Sparkles className="h-3.5 w-3.5" /> Uncurate
-                          </Button>
-                        ) : (
-                          <Button
-                            size="sm"
-                            variant="outline"
-                            onClick={() => { setCurateTarget(brand); setCurationNote(''); }}
-                            className="h-8 gap-1.5 text-amber-700 border-amber-200 hover:bg-amber-50"
-                            title="Mark as curated"
-                          >
-                            <Sparkles className="h-3.5 w-3.5" /> Curate
-                          </Button>
-                        )
-                      )}
-                      {brand.verificationStatus === 'verified' && brand.isCurated && (
-                        brand.isSpotlighted ? (
-                          <Button
-                            size="sm"
-                            variant="outline"
-                            onClick={() => handleUnspotlight(brand)}
-                            className="h-8 gap-1.5 text-purple-700 border-purple-200 hover:bg-purple-50"
-                            title="Remove from homepage spotlight"
-                          >
-                            <Star className="h-3.5 w-3.5" /> Unspotlight
-                          </Button>
-                        ) : (
-                          <Button
-                            size="sm"
-                            variant="outline"
-                            onClick={() => {
-                              setSpotlightTarget(brand);
-                              setSpotlightHeadline(`Meet ${brand.name}`);
-                              setSpotlightNote('');
-                            }}
-                            className="h-8 gap-1.5 text-purple-700 border-purple-200 hover:bg-purple-50"
-                            title="Feature on the homepage"
-                          >
-                            <Star className="h-3.5 w-3.5" /> Spotlight
-                          </Button>
-                        )
-                      )}
-                      {brand.verificationStatus !== 'verified' && (
-                        <Button
-                          size="sm"
-                          onClick={() => handleVerify(brand)}
-                          className="h-8 gap-1.5 bg-green-600 hover:bg-green-700"
-                        >
-                          <CheckCircle2 className="h-3.5 w-3.5" /> Verify
-                        </Button>
-                      )}
-                      {brand.verificationStatus !== 'rejected' && (
-                        <Button
-                          size="sm"
-                          variant="outline"
-                          onClick={() => setRejectTarget(brand)}
-                          className="h-8 gap-1.5 text-red-600 border-red-200 hover:bg-red-50"
-                        >
-                          <XCircle className="h-3.5 w-3.5" /> Reject
-                        </Button>
-                      )}
-                      <Button
-                        size="sm"
-                        variant="outline"
-                        onClick={() => handleToggleActive(brand)}
-                        className="h-8 gap-1.5 text-gray-600 border-gray-200"
-                        title={brand.isActive ? 'Suspend' : 'Reinstate'}
-                      >
-                        {brand.isActive ? <Ban className="h-3.5 w-3.5" /> : <RotateCcw className="h-3.5 w-3.5" />}
-                      </Button>
-                    </div>
-                  </TableCell>
-                </TableRow>
-              ))}
-              {brands.length === 0 && !loading && (
-                <TableRow>
-                  <TableCell colSpan={6} className="py-12 text-center">
-                    <Award className="h-8 w-8 text-gray-300 mx-auto mb-3" />
-                    <p className="text-gray-500 font-medium">No brands in this view</p>
-                  </TableCell>
-                </TableRow>
-              )}
-            </TableBody>
-          </Table>
-        </CardContent>
-      </Card>
+          <Select value={tab} onValueChange={(v) => setTab(v as BrandVerificationStatus | 'all')}>
+            <SelectTrigger className="h-10 md:w-[210px]" aria-label="Filter by status"><SelectValue /></SelectTrigger>
+            <SelectContent>
+              {STATUS_TABS.map((t) => <SelectItem key={t.value} value={t.value}>{t.value === 'all' ? 'All brands' : t.label}</SelectItem>)}
+            </SelectContent>
+          </Select>
+        </div>
+
+        <SimpleDataList
+          rows={rows}
+          columns={columns}
+          rowKey={(b) => b._id}
+          onRowClick={(b) => setReviewId(b._id)}
+          loading={loading}
+          mobileCard={(b) => (
+            <div className="px-4 py-3 space-y-2">
+              <div className="flex items-start justify-between gap-3">
+                <p className="font-medium truncate">{b.name}</p>
+                <DotLabel {...verdict(b)} className="text-xs" />
+              </div>
+              <p className="text-xs text-muted-foreground truncate">{b.category || b.description || '—'}</p>
+              <Actions b={b} />
+            </div>
+          )}
+          empty={
+            <div className="flex flex-col items-center justify-center text-center py-14 px-4">
+              <Award className="h-9 w-9 text-muted-foreground/50 mb-3" />
+              <p className="font-medium">{term ? 'No brands match your search' : 'No brands in this view'}</p>
+              {(term || tab !== 'all') && <Button variant="outline" size="sm" className="mt-4" onClick={() => { setSearch(''); setTab('all'); }}>Show all brands</Button>}
+            </div>
+          }
+        />
+      </div>
 
       <Dialog open={!!rejectTarget} onOpenChange={(open) => !open && setRejectTarget(null)}>
         <DialogContent className="sm:max-w-[425px]">
@@ -454,6 +393,8 @@ export function Brands() {
           </DialogFooter>
         </DialogContent>
       </Dialog>
+
+      <BrandReviewPanel brandId={reviewId} onClose={() => setReviewId(null)} />
     </div>
   );
 }

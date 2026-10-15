@@ -12,6 +12,7 @@ const sellerOnly = [authenticate, authorize('seller'), requireApprovedSeller];
 const sellerOrAdmin = [authenticate, authorize('seller', 'admin', 'superadmin'), requireApprovedSeller];
 
 router.get('/', ...sellerOnly, controller.getMine);
+router.get('/export', ...sellerOnly, controller.exportMine);
 router.get('/:id', ...sellerOrAdmin, controller.getOne);
 router.patch('/:id/status', ...sellerOrAdmin, validate(updateSellerOrderStatusSchema), controller.updateStatus);
 router.post('/:id/shipment', ...sellerOrAdmin, controller.createShipment);

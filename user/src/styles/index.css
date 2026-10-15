@@ -1,3 +1,32 @@
 @import './fonts.css';
 @import './tailwind.css';
 @import './theme.css';
+
+/*
+ * Skeleton shimmer: a soft neutral block with a pale highlight sweeping
+ * across it. Deliberately tinted from each app's own surfaces and never from
+ * --accent (brand colour), which made loading states look like dark, loud
+ * slabs. Reduced-motion users get the static block.
+ */
+:root {
+  --skeleton-base: #ebe7dc;
+  --skeleton-highlight: #f8f6f0;
+}
+.dark {
+  --skeleton-base: oklch(0.26 0 0);
+  --skeleton-highlight: oklch(0.32 0 0);
+}
+.skeleton {
+  background-color: var(--skeleton-base);
+  background-image: linear-gradient(100deg, transparent 30%, var(--skeleton-highlight) 50%, transparent 70%);
+  background-size: 200% 100%;
+  background-repeat: no-repeat;
+  animation: skeleton-shimmer 1.7s ease-in-out infinite;
+}
+@keyframes skeleton-shimmer {
+  0% { background-position: 140% 0; }
+  100% { background-position: -40% 0; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .skeleton { animation: none; }
+}

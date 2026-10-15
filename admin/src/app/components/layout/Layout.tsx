@@ -42,7 +42,7 @@ export function Layout() {
       <Topbar />
       <div className="flex">
         <Sidebar />
-        <main className="flex-1 lg:ml-64 mt-14 p-6 min-h-[calc(100vh-3.5rem)] overflow-x-hidden">
+        <main className="flex-1 min-w-0 lg:ml-64 mt-14 p-6 min-h-[calc(100vh-3.5rem)] overflow-x-clip">
           <Outlet />
         </main>
       </div>

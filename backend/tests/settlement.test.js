@@ -28,8 +28,6 @@ const makeDeliveredSellerOrder = async () => {
     seller: seller._id,
     items: [{ productId: product._id, productTitle: product.title, quantity: 1, price: 1000, total: 1000 }],
     subtotal: 1000,
-    commissionPercent: 2,
-    commissionAmount: 20,
     payableAmount: 980,
     status: 'delivered',
   });
@@ -38,13 +36,13 @@ const makeDeliveredSellerOrder = async () => {
 };
 
 describe('settlementService.accrueForDelivery', () => {
-  it('posts exactly one sale entry and one commission entry for a delivered order', async () => {
+  it('posts exactly one sale entry, and no commission, for a delivered order', async () => {
     const sellerOrder = await makeDeliveredSellerOrder();
     await settlementService.accrueForDelivery(sellerOrder);
 
     const entries = await SettlementLedgerEntry.find({ sellerOrder: sellerOrder._id });
-    expect(entries).toHaveLength(2);
-    expect(entries.map((e) => e.type).sort()).toEqual(['commission', 'sale']);
+    expect(entries).toHaveLength(1);
+    expect(entries[0]).toMatchObject({ type: 'sale', amount: 1000 });
   });
 
   it('never double-posts when called twice for the same order (e.g. an admin correction re-saving "delivered")', async () => {
@@ -53,7 +51,7 @@ describe('settlementService.accrueForDelivery', () => {
     await settlementService.accrueForDelivery(sellerOrder); // repeat call, same order
 
     const entries = await SettlementLedgerEntry.find({ sellerOrder: sellerOrder._id });
-    expect(entries).toHaveLength(2);
+    expect(entries).toHaveLength(1);
   });
 
   it('never double-posts under two truly concurrent calls for the same order', async () => {
@@ -68,6 +66,6 @@ describe('settlementService.accrueForDelivery', () => {
     ]);
 
     const entries = await SettlementLedgerEntry.find({ sellerOrder: sellerOrder._id });
-    expect(entries).toHaveLength(2);
+    expect(entries).toHaveLength(1);
   });
 });

@@ -12,10 +12,13 @@ import { Orders } from './pages/Orders';
 import { OrderDetails } from './pages/OrderDetails';
 import { Refunds } from './pages/Refunds';
 import { Complaints } from './pages/Complaints';
+import { Support } from './pages/Support';
+import { BrandEditor } from './pages/BrandEditor';
 import { Reviews } from './pages/Reviews';
 import { Promotions } from './pages/Promotions';
 import { Reports } from './pages/Reports';
 import { Settings } from './pages/Settings';
+import { BankDetails } from './pages/BankDetails';
 import { Shipping } from './pages/Shipping';
 import { Login } from './pages/Login';
 import { Register } from './pages/Register';
@@ -112,6 +115,8 @@ export const router = createBrowserRouter([
       { index: true, Component: Dashboard },
       { path: 'onboarding', Component: Onboarding },
       { path: 'brand', Component: BrandProfile },
+      { path: 'brand/new', Component: BrandEditor },
+      { path: 'brand/:id', Component: BrandEditor },
       { path: 'products', Component: Products },
       { path: 'products/add', Component: AddProduct },
       { path: 'products/edit/:id', Component: AddProduct },
@@ -120,8 +125,10 @@ export const router = createBrowserRouter([
       { path: 'orders', Component: Orders },
       { path: 'orders/:id', Component: OrderDetails },
       { path: 'settlement', Component: Settlement },
+      { path: 'bank-details', Component: BankDetails },
       { path: 'refunds', Component: Refunds },
       { path: 'complaints', Component: Complaints },
+      { path: 'support', Component: Support },
       { path: 'reviews', Component: Reviews },
       { path: 'promotions', Component: Promotions },
       { path: 'reports', Component: Reports },

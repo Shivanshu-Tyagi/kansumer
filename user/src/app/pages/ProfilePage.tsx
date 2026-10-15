@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { Link, useSearchParams } from 'react-router';
 import { useDispatch, useSelector } from 'react-redux';
 import { AppDispatch, RootState } from '../store';
@@ -10,6 +10,7 @@ import { Label } from '../components/ui/label';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '../components/ui/tabs';
 import { User, Mail, Phone, MapPin, Save, Shield, BadgeCheck, Edit3, X, Plus, Pencil, Trash2, Star } from 'lucide-react';
 import { toast } from 'sonner';
+import { usePincodeLookup } from '../hooks/usePincodeLookup';
 
 interface SavedAddress {
   _id: string;
@@ -30,6 +31,10 @@ const AddressBook = () => {
   const [editingId, setEditingId] = useState<string | null>(null);
   const [showForm, setShowForm] = useState(false);
   const [form, setForm] = useState(EMPTY_ADDRESS_FORM);
+  const pinTyped = useRef(false);
+  const pin = usePincodeLookup(form.zipCode, (info) => {
+    if (pinTyped.current) setForm((f) => ({ ...f, city: info.city, state: info.state }));
+  });
   const [saving, setSaving] = useState(false);
 
   const load = () => {
@@ -46,12 +51,14 @@ const AddressBook = () => {
   }, []);
 
   const openAdd = () => {
+    pinTyped.current = false;
     setEditingId(null);
     setForm(EMPTY_ADDRESS_FORM);
     setShowForm(true);
   };
 
   const openEdit = (addr: SavedAddress) => {
+    pinTyped.current = false;
     setEditingId(addr._id);
     setForm({ label: addr.label || '', street: addr.street, city: addr.city, state: addr.state, zipCode: addr.zipCode, country: addr.country || 'India' });
     setShowForm(true);
@@ -61,6 +68,10 @@ const AddressBook = () => {
     e.preventDefault();
     if (!form.street || !form.city || !form.state || !form.zipCode) {
       toast.error('Please fill in all required fields');
+      return;
+    }
+    if (!/^[1-9][0-9]{5}$/.test(form.zipCode) || pin.blocking) {
+      toast.error(pin.status === 'invalid' ? pin.message : 'Enter a valid 6-digit pincode');
       return;
     }
     setSaving(true);
@@ -129,16 +140,19 @@ const AddressBook = () => {
               <Input value={form.street} onChange={(e) => setForm({ ...form, street: e.target.value })} className="h-12 rounded-lg bg-white" required />
             </div>
             <div className="space-y-2">
+              <Label className="text-xs font-bold uppercase tracking-widest text-[var(--muted-foreground)]">Pincode</Label>
+              <Input value={form.zipCode} onChange={(e) => { pinTyped.current = true; setForm({ ...form, zipCode: e.target.value.replace(/\D/g, '').slice(0, 6) }); }} inputMode="numeric" maxLength={6} className="h-12 rounded-lg bg-white" required />
+              {pin.status === 'checking' && <p className="text-xs text-[var(--muted-foreground)]">Checking pincode…</p>}
+              {pin.status === 'invalid' && <p role="alert" className="text-xs font-semibold text-red-600">{pin.message}</p>}
+              {pin.status === 'valid' && <p className="text-xs text-[var(--muted-foreground)]">City and state filled in from your pincode</p>}
+            </div>
+            <div className="space-y-2">
               <Label className="text-xs font-bold uppercase tracking-widest text-[var(--muted-foreground)]">City</Label>
               <Input value={form.city} onChange={(e) => setForm({ ...form, city: e.target.value })} className="h-12 rounded-lg bg-white" required />
             </div>
             <div className="space-y-2">
               <Label className="text-xs font-bold uppercase tracking-widest text-[var(--muted-foreground)]">State</Label>
               <Input value={form.state} onChange={(e) => setForm({ ...form, state: e.target.value })} className="h-12 rounded-lg bg-white" required />
-            </div>
-            <div className="space-y-2">
-              <Label className="text-xs font-bold uppercase tracking-widest text-[var(--muted-foreground)]">ZIP / Postal code</Label>
-              <Input value={form.zipCode} onChange={(e) => setForm({ ...form, zipCode: e.target.value })} className="h-12 rounded-lg bg-white" required />
             </div>
             <div className="space-y-2">
               <Label className="text-xs font-bold uppercase tracking-widest text-[var(--muted-foreground)]">Country</Label>

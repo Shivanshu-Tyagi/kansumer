@@ -79,6 +79,9 @@ export const DOCUMENT_META: Record<
   incorporationCertificate: { label: 'Incorporation Certificate', hint: 'COI / partnership deed (optional)' },
 };
 
+/** Steps that are not part of the KYC completion percentage and never block submitting. */
+export const OPTIONAL_STEPS: (StepKey | 'review')[] = ['brands'];
+
 /** Ordered wizard steps. `review` is a virtual final step (not part of progress). */
 export const STEP_ORDER: (StepKey | 'review')[] = [
   'contact',
@@ -86,6 +89,7 @@ export const STEP_ORDER: (StepKey | 'review')[] = [
   'tax',
   'registeredAddress',
   'pickupLocations',
+  'brands',
   'bank',
   'documents',
   'grievanceOfficer',
@@ -99,6 +103,7 @@ export const STEP_TITLES: Record<StepKey | 'review', { title: string; subtitle: 
   tax: { title: 'GSTIN & PAN', subtitle: 'Tax identifiers required to sell on KANSUMER' },
   registeredAddress: { title: 'Registered Address', subtitle: 'Address as per your GST / business registration' },
   pickupLocations: { title: 'Pickup Locations', subtitle: 'Warehouses or stores we will pick orders up from' },
+  brands: { title: 'Brands', subtitle: 'The brand names you sell under (optional, you can add more later)' },
   bank: { title: 'Bank Details', subtitle: 'Account where your payouts will be settled' },
   documents: { title: 'Documents & Signature', subtitle: 'Upload KYC documents for verification' },
   grievanceOfficer: { title: 'Grievance Officer', subtitle: 'Mandatory under the Consumer Protection (E-Commerce) Rules' },

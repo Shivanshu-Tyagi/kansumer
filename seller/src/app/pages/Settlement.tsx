@@ -1,5 +1,6 @@
 import React from 'react';
 import { useDispatch, useSelector } from 'react-redux';
+import { SortHead, useSort } from '../components/SortHeader';
 import { AppDispatch, RootState } from '../store';
 import { fetchMySettlement } from '../store/slices/settlementSlice';
 import { Card, CardContent, CardHeader, CardTitle } from '../components/ui/card';
@@ -12,11 +13,11 @@ import {
   TableRow,
 } from '../components/ui/table';
 import { Badge } from '../components/ui/badge';
-import { Wallet, TrendingUp, Percent, CheckCircle2, Loader2, Receipt } from 'lucide-react';
+import { Wallet, TrendingUp, CheckCircle2, Loader2, Receipt } from 'lucide-react';
 
 const TYPE_LABEL: Record<string, string> = {
   sale: 'Sale',
-  commission: 'Platform Commission',
+  commission: 'Platform deduction (earlier order)',
   refund: 'Refund',
   cancellation: 'Cancellation',
   adjustment: 'Adjustment',
@@ -31,6 +32,26 @@ const PAYOUT_BADGE: Record<string, string> = {
 export function Settlement() {
   const dispatch = useDispatch<AppDispatch>();
   const { entries, payouts, summary, loading } = useSelector((state: RootState) => state.settlement);
+  const payoutSort = useSort(payouts, {
+    period: (p: any) => new Date(p.periodStart).getTime(),
+    amount: (p: any) => p.totalPayable,
+    status: (p: any) => p.status,
+    reference: (p: any) => p.referenceId || '',
+    paid: (p: any) => (p.paidAt ? new Date(p.paidAt).getTime() : 0),
+  }, { period: 'desc', amount: 'desc', paid: 'desc' });
+  // "Settled" is derived (pending / in payout / paid), so sort on the same derivation
+  const settledState = (entry: any) => {
+    const payoutId = typeof entry.payout === 'object' ? entry.payout?._id : entry.payout;
+    if (!payoutId) return 0;
+    return payouts.find((p) => p._id === payoutId)?.status === 'paid' ? 2 : 1;
+  };
+  const entrySort = useSort(entries, {
+    order: (e: any) => e.sellerOrder?.order?.orderNumber || '',
+    type: (e: any) => TYPE_LABEL[e.type] || e.type,
+    amount: (e: any) => e.amount,
+    settled: settledState,
+    date: (e: any) => new Date(e.createdAt).getTime(),
+  }, { amount: 'desc', date: 'desc' });
 
   React.useEffect(() => {
     dispatch(fetchMySettlement());
@@ -45,8 +66,7 @@ export function Settlement() {
   }
 
   const tiles = [
-    { label: 'Total Sales', value: summary?.totalSales || 0, icon: TrendingUp, color: 'text-foreground', bg: 'bg-secondary' },
-    { label: 'Commission Deducted', value: summary?.totalCommission || 0, icon: Percent, color: 'text-[var(--destructive)]', bg: 'bg-[var(--destructive)]/10' },
+    { label: 'Delivered sales', value: summary?.totalSales || 0, icon: TrendingUp, color: 'text-foreground', bg: 'bg-secondary' },
     { label: 'Paid Out', value: summary?.totalPaid || 0, icon: CheckCircle2, color: 'text-[var(--success)]', bg: 'bg-[var(--success)]/10' },
     { label: 'Pending Payout', value: summary?.pendingPayable || 0, icon: Wallet, color: 'text-[var(--info)]', bg: 'bg-[var(--info)]/10' },
   ];
@@ -61,7 +81,7 @@ export function Settlement() {
         </p>
       </div>
 
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
         {tiles.map((tile) => (
           <Card key={tile.label} className="border-border shadow-sm">
             <CardContent className="p-4 flex items-center gap-4">
@@ -91,15 +111,15 @@ export function Settlement() {
             <Table>
               <TableHeader>
                 <TableRow className="bg-secondary/50 hover:bg-secondary/50 border-border">
-                  <TableHead className="font-semibold py-4">Period</TableHead>
-                  <TableHead className="font-semibold">Amount</TableHead>
-                  <TableHead className="font-semibold">Status</TableHead>
-                  <TableHead className="font-semibold">Reference</TableHead>
-                  <TableHead className="font-semibold">Paid On</TableHead>
+                  <SortHead label="Period" sortKey="period" sort={payoutSort.sort} onSort={payoutSort.toggle} className="font-semibold py-4" />
+                  <SortHead label="Amount" sortKey="amount" sort={payoutSort.sort} onSort={payoutSort.toggle} className="font-semibold" />
+                  <SortHead label="Status" sortKey="status" sort={payoutSort.sort} onSort={payoutSort.toggle} className="font-semibold" />
+                  <SortHead label="Reference" sortKey="reference" sort={payoutSort.sort} onSort={payoutSort.toggle} className="font-semibold" />
+                  <SortHead label="Paid On" sortKey="paid" sort={payoutSort.sort} onSort={payoutSort.toggle} className="font-semibold" />
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {payouts.map((payout) => (
+                {payoutSort.rows.map((payout) => (
                   <TableRow key={payout._id} className="hover:bg-secondary/50 border-border">
                     <TableCell className="text-sm text-muted-foreground">
                       {new Date(payout.periodStart).toLocaleDateString()} – {new Date(payout.periodEnd).toLocaleDateString()}
@@ -142,15 +162,15 @@ export function Settlement() {
             <Table>
               <TableHeader>
                 <TableRow className="bg-secondary/50 hover:bg-secondary/50 border-border">
-                  <TableHead className="font-semibold py-4">Order</TableHead>
-                  <TableHead className="font-semibold">Type</TableHead>
-                  <TableHead className="font-semibold">Amount</TableHead>
-                  <TableHead className="font-semibold">Settled</TableHead>
-                  <TableHead className="font-semibold">Date</TableHead>
+                  <SortHead label="Order" sortKey="order" sort={entrySort.sort} onSort={entrySort.toggle} className="font-semibold py-4" />
+                  <SortHead label="Type" sortKey="type" sort={entrySort.sort} onSort={entrySort.toggle} className="font-semibold" />
+                  <SortHead label="Amount" sortKey="amount" sort={entrySort.sort} onSort={entrySort.toggle} className="font-semibold" />
+                  <SortHead label="Settled" sortKey="settled" sort={entrySort.sort} onSort={entrySort.toggle} className="font-semibold" />
+                  <SortHead label="Date" sortKey="date" sort={entrySort.sort} onSort={entrySort.toggle} className="font-semibold" />
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {entries.map((entry) => (
+                {entrySort.rows.map((entry) => (
                   <TableRow key={entry._id} className="hover:bg-secondary/50 border-border">
                     <TableCell className="text-sm font-medium text-foreground">
                       {entry.sellerOrder?.order?.orderNumber || 'N/A'}

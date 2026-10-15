@@ -1,41 +1,31 @@
 import { useEffect, useState } from 'react';
 import { useSelector, useDispatch } from 'react-redux';
+import { toast } from 'sonner';
+import { CheckCircle2, Landmark, Loader2, PlayCircle, Wallet } from 'lucide-react';
 import { RootState, AppDispatch } from '../store';
 import { fetchSummaries, fetchPayouts, runSettlementCycle, markPayoutPaid } from '../store/slices/settlementSlice';
-import { Wallet, PlayCircle, Loader2, CheckCircle2, Landmark } from 'lucide-react';
 import { Button } from '../components/ui/button';
 import { Input } from '../components/ui/input';
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from '../components/ui/table';
-import { Badge } from '../components/ui/badge';
-import { Card, CardContent, CardHeader, CardTitle } from '../components/ui/card';
-import {
-  Dialog,
-  DialogContent,
-  DialogHeader,
-  DialogTitle,
-  DialogFooter,
-} from '../components/ui/dialog';
 import { Label } from '../components/ui/label';
-import { toast } from 'sonner';
+import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from '../components/ui/dialog';
+import { StatTiles } from '../components/StatTiles';
+import { DotLabel } from '../components/DotLabel';
+import { SimpleDataList, ListColumn } from '../components/SimpleDataList';
 
-const PAYOUT_BADGE: Record<string, string> = {
-  pending: 'bg-amber-100 text-amber-700',
-  paid: 'bg-green-100 text-green-700',
-  failed: 'bg-red-100 text-red-700',
+const PAYOUT: Record<string, { label: string; dot: string; text?: string }> = {
+  pending: { label: 'Awaiting transfer', dot: 'bg-amber-500', text: 'text-amber-700' },
+  paid: { label: 'Paid', dot: 'bg-emerald-500' },
+  failed: { label: 'Failed', dot: 'bg-rose-500', text: 'text-rose-700' },
 };
+const inr = (n: number) => `₹${Number(n || 0).toLocaleString('en-IN', { maximumFractionDigits: 2 })}`;
+const day = (iso?: string) => (iso ? new Date(iso).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' }) : '');
 
 export function Settlements() {
   const dispatch = useDispatch<AppDispatch>();
   const { summaries, payouts, loading, running } = useSelector((state: RootState) => state.adminSettlement);
   const [markPaidTarget, setMarkPaidTarget] = useState<string | null>(null);
   const [referenceId, setReferenceId] = useState('');
+  const [payoutFilter, setPayoutFilter] = useState<'all' | 'pending'>('all');
 
   useEffect(() => {
     dispatch(fetchSummaries());
@@ -43,6 +33,8 @@ export function Settlements() {
   }, [dispatch]);
 
   const handleRunCycle = async () => {
+    // Creates payout records for every seller with an eligible balance — worth one confirmation
+    if (!window.confirm('Run a settlement cycle now? It creates a payout for every seller with an eligible balance.')) return;
     try {
       const result = await dispatch(runSettlementCycle()).unwrap();
       toast.success(result.length ? `${result.length} payout(s) created` : 'No sellers were eligible for payout yet');
@@ -64,166 +56,95 @@ export function Settlements() {
   };
 
   const totalPending = summaries.reduce((sum, s) => sum + Math.max(0, s.pendingPayable), 0);
+  const awaiting = payouts.filter((p) => p.status === 'pending').length;
+  const payoutRows = payoutFilter === 'pending' ? payouts.filter((p) => p.status === 'pending') : payouts;
+
+  const balanceCols: ListColumn<any>[] = [
+    {
+      key: 'seller',
+      label: 'Seller',
+      sortValue: (s) => String(s.seller.businessName || s.seller.name || '').toLowerCase(),
+      render: (s) => (
+        <div className="min-w-0">
+          <p className="font-medium truncate max-w-[260px]">{s.seller.businessName || s.seller.name}</p>
+          <p className="text-xs text-muted-foreground truncate max-w-[260px]">{s.seller.email}</p>
+        </div>
+      ),
+    },
+    { key: 'sales', label: 'Total sales', align: 'right', className: 'w-36', sortValue: (s) => s.totalSales, firstDir: 'desc', render: (s) => <span className="tabular-nums">{inr(s.totalSales)}</span> },
+    { key: 'payable', label: 'Pending payable', align: 'right', className: 'w-44', sortValue: (s) => s.pendingPayable, firstDir: 'desc', render: (s) => <span className="tabular-nums font-medium">{inr(s.pendingPayable)}</span> },
+  ];
+
+  const MarkPaid = ({ p }: { p: any }) =>
+    p.status === 'pending' ? <Button size="sm" onClick={() => setMarkPaidTarget(p._id)}>Mark paid</Button> : null;
+
+  const payoutCols: ListColumn<any>[] = [
+    { key: 'seller', label: 'Seller', sortValue: (p) => String(p.seller.businessName || p.seller.name || '').toLowerCase(), render: (p) => <span className="font-medium">{p.seller.businessName || p.seller.name}</span> },
+    { key: 'period', label: 'Period', className: 'w-56', sortValue: (p) => new Date(p.periodEnd).getTime(), firstDir: 'desc', render: (p) => <span className="text-muted-foreground whitespace-nowrap">{day(p.periodStart)} – {day(p.periodEnd)}</span> },
+    { key: 'amount', label: 'Amount', align: 'right', className: 'w-32', sortValue: (p) => p.totalPayable, firstDir: 'desc', render: (p) => <span className="tabular-nums font-medium">{inr(p.totalPayable)}</span> },
+    { key: 'status', label: 'Status', className: 'w-44', sortValue: (p) => ['pending', 'failed', 'paid'].indexOf(p.status), render: (p) => <DotLabel {...(PAYOUT[p.status] || { label: p.status, dot: 'bg-slate-400' })} /> },
+    { key: 'ref', label: 'Reference', className: 'w-40', sortValue: (p) => p.referenceId || '', render: (p) => <span className="font-mono text-xs text-muted-foreground">{p.referenceId || '—'}</span> },
+    { key: 'actions', label: '', align: 'right', className: 'w-28', render: (p) => <MarkPaid p={p} /> },
+  ];
 
   return (
     <div className="space-y-6">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-semibold text-gray-900">Settlements</h1>
-          <p className="text-sm text-gray-500 mt-1">
-            Seller earnings accrue on delivery and sit through the settlement holdback (see Marketplace
-            Settings) before a cycle sweeps them into payouts.
-          </p>
+          <h1 className="text-2xl font-semibold tracking-tight">Settlements</h1>
+          <p className="text-sm text-muted-foreground mt-1">Earnings build up on delivery and wait out the holdback (see Marketplace Settings) before a cycle turns them into payouts.</p>
         </div>
-        <Button onClick={handleRunCycle} disabled={running} className="gap-2">
-          {running ? <Loader2 className="h-4 w-4 animate-spin" /> : <PlayCircle className="h-4 w-4" />}
-          Run Settlement Cycle
+        <Button onClick={handleRunCycle} disabled={running}>
+          {running ? <Loader2 className="h-4 w-4 mr-2 animate-spin" /> : <PlayCircle className="h-4 w-4 mr-2" />}
+          Run settlement cycle
         </Button>
       </div>
 
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-        <Card className="border-gray-200 shadow-sm">
-          <CardContent className="p-4 flex items-center gap-4">
-            <div className="h-10 w-10 bg-blue-100 text-blue-700 rounded-lg flex items-center justify-center">
-              <Wallet className="h-5 w-5" />
-            </div>
-            <div>
-              <p className="text-xs font-medium text-gray-500 uppercase tracking-wider">Total Pending</p>
-              <p className="text-xl font-bold tracking-tight text-blue-700">₹{totalPending.toLocaleString()}</p>
-            </div>
-          </CardContent>
-        </Card>
-        <Card className="border-gray-200 shadow-sm">
-          <CardContent className="p-4 flex items-center gap-4">
-            <div className="h-10 w-10 bg-gray-100 text-gray-900 rounded-lg flex items-center justify-center">
-              <Landmark className="h-5 w-5" />
-            </div>
-            <div>
-              <p className="text-xs font-medium text-gray-500 uppercase tracking-wider">Sellers with Balance</p>
-              <p className="text-xl font-bold tracking-tight text-gray-900">{summaries.filter(s => s.pendingPayable > 0).length}</p>
-            </div>
-          </CardContent>
-        </Card>
-        <Card className="border-gray-200 shadow-sm">
-          <CardContent className="p-4 flex items-center gap-4">
-            <div className="h-10 w-10 bg-amber-100 text-amber-700 rounded-lg flex items-center justify-center">
-              <CheckCircle2 className="h-5 w-5" />
-            </div>
-            <div>
-              <p className="text-xs font-medium text-gray-500 uppercase tracking-wider">Payouts Awaiting Transfer</p>
-              <p className="text-xl font-bold tracking-tight text-amber-700">{payouts.filter(p => p.status === 'pending').length}</p>
-            </div>
-          </CardContent>
-        </Card>
-      </div>
+      <StatTiles
+        tiles={[
+          { label: 'Pending payable', value: inr(totalPending), hint: 'Across all sellers', icon: Wallet, tone: 'info' },
+          { label: 'Sellers with a balance', value: summaries.filter((s) => s.pendingPayable > 0).length, hint: 'Owed something', icon: Landmark, tone: 'neutral' },
+          { label: 'Awaiting transfer', value: awaiting, hint: 'Payouts to send', icon: CheckCircle2, tone: awaiting > 0 ? 'warning' : 'neutral', onClick: () => setPayoutFilter(payoutFilter === 'pending' ? 'all' : 'pending'), active: payoutFilter === 'pending' },
+        ]}
+      />
 
-      <Card className="border-gray-200 shadow-sm overflow-hidden">
-        <CardHeader className="border-b border-gray-100 bg-gray-50/30">
-          <CardTitle className="text-base font-semibold flex items-center gap-2">
-            <Wallet className="h-4 w-4 text-blue-600" />
-            Seller Balances
-          </CardTitle>
-        </CardHeader>
-        <CardContent className="p-0">
-          <div className="overflow-x-auto">
-            <Table>
-              <TableHeader>
-                <TableRow className="bg-gray-50/50 hover:bg-gray-50/50 border-gray-100">
-                  <TableHead className="font-semibold py-4">Seller</TableHead>
-                  <TableHead className="font-semibold">Total Sales</TableHead>
-                  <TableHead className="font-semibold">Commission</TableHead>
-                  <TableHead className="font-semibold">Pending Payable</TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {summaries.map((s) => (
-                  <TableRow key={s._id} className="hover:bg-gray-50/50 border-gray-100">
-                    <TableCell>
-                      <p className="font-semibold text-gray-900 text-sm">{s.seller.businessName || s.seller.name}</p>
-                      <p className="text-xs text-gray-500">{s.seller.email}</p>
-                    </TableCell>
-                    <TableCell className="font-medium text-gray-900">₹{s.totalSales.toLocaleString()}</TableCell>
-                    <TableCell className="text-red-600">-₹{Math.abs(s.totalCommission).toLocaleString()}</TableCell>
-                    <TableCell className="font-semibold text-blue-700">₹{s.pendingPayable.toLocaleString()}</TableCell>
-                  </TableRow>
-                ))}
-                {summaries.length === 0 && !loading && (
-                  <TableRow>
-                    <TableCell colSpan={4} className="py-12 text-center">
-                      <Wallet className="h-8 w-8 text-gray-300 mx-auto mb-3" />
-                      <p className="text-gray-500 font-medium">No settlement activity yet</p>
-                    </TableCell>
-                  </TableRow>
-                )}
-              </TableBody>
-            </Table>
-          </div>
-        </CardContent>
-      </Card>
+      <section className="rounded-xl border bg-card">
+        <div className="px-5 py-4 border-b"><h2 className="font-semibold">Seller balances</h2></div>
+        <SimpleDataList
+          rows={summaries}
+          columns={balanceCols}
+          rowKey={(s) => s._id}
+          loading={loading}
+          mobileCard={(s) => (
+            <div className="px-4 py-3 flex items-center justify-between gap-3">
+              <div className="min-w-0"><p className="font-medium truncate">{s.seller.businessName || s.seller.name}</p><p className="text-xs text-muted-foreground">Sales {inr(s.totalSales)}</p></div>
+              <span className="tabular-nums font-medium">{inr(s.pendingPayable)}</span>
+            </div>
+          )}
+          empty={<div className="py-12 text-center text-sm text-muted-foreground">No settlement activity yet.</div>}
+        />
+      </section>
 
-      <Card className="border-gray-200 shadow-sm overflow-hidden">
-        <CardHeader className="border-b border-gray-100 bg-gray-50/30">
-          <CardTitle className="text-base font-semibold flex items-center gap-2">
-            <Landmark className="h-4 w-4 text-blue-600" />
-            Payouts
-          </CardTitle>
-        </CardHeader>
-        <CardContent className="p-0">
-          <div className="overflow-x-auto">
-            <Table>
-              <TableHeader>
-                <TableRow className="bg-gray-50/50 hover:bg-gray-50/50 border-gray-100">
-                  <TableHead className="font-semibold py-4">Seller</TableHead>
-                  <TableHead className="font-semibold">Period</TableHead>
-                  <TableHead className="font-semibold">Amount</TableHead>
-                  <TableHead className="font-semibold">Status</TableHead>
-                  <TableHead className="font-semibold">Reference</TableHead>
-                  <TableHead className="font-semibold text-right">Action</TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {payouts.map((payout) => (
-                  <TableRow key={payout._id} className="hover:bg-gray-50/50 border-gray-100">
-                    <TableCell>
-                      <p className="font-semibold text-gray-900 text-sm">{payout.seller.businessName || payout.seller.name}</p>
-                    </TableCell>
-                    <TableCell className="text-sm text-gray-600">
-                      {new Date(payout.periodStart).toLocaleDateString()} – {new Date(payout.periodEnd).toLocaleDateString()}
-                    </TableCell>
-                    <TableCell className="font-semibold text-gray-900">₹{payout.totalPayable.toLocaleString()}</TableCell>
-                    <TableCell>
-                      <Badge className={`${PAYOUT_BADGE[payout.status]} border-0 rounded-full px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider`}>
-                        {payout.status}
-                      </Badge>
-                    </TableCell>
-                    <TableCell className="text-sm text-gray-500 font-mono">{payout.referenceId || '—'}</TableCell>
-                    <TableCell className="text-right">
-                      {payout.status === 'pending' && (
-                        <Button
-                          size="sm"
-                          variant="outline"
-                          onClick={() => setMarkPaidTarget(payout._id)}
-                          className="h-8 gap-1.5"
-                        >
-                          <CheckCircle2 className="h-3.5 w-3.5" /> Mark Paid
-                        </Button>
-                      )}
-                    </TableCell>
-                  </TableRow>
-                ))}
-                {payouts.length === 0 && (
-                  <TableRow>
-                    <TableCell colSpan={6} className="py-12 text-center">
-                      <Landmark className="h-8 w-8 text-gray-300 mx-auto mb-3" />
-                      <p className="text-gray-500 font-medium">No payouts yet — run a settlement cycle once sellers have a pending balance.</p>
-                    </TableCell>
-                  </TableRow>
-                )}
-              </TableBody>
-            </Table>
-          </div>
-        </CardContent>
-      </Card>
+      <section className="rounded-xl border bg-card">
+        <div className="px-5 py-4 border-b flex items-center justify-between gap-3">
+          <h2 className="font-semibold">Payouts{payoutFilter === 'pending' ? ' awaiting transfer' : ''}</h2>
+          {payoutFilter === 'pending' && <Button size="sm" variant="ghost" onClick={() => setPayoutFilter('all')}>Show all</Button>}
+        </div>
+        <SimpleDataList
+          rows={payoutRows}
+          columns={payoutCols}
+          rowKey={(p) => p._id}
+          loading={loading}
+          mobileCard={(p) => (
+            <div className="px-4 py-3 space-y-1">
+              <div className="flex items-start justify-between gap-3"><p className="font-medium truncate">{p.seller.businessName || p.seller.name}</p><span className="tabular-nums font-medium">{inr(p.totalPayable)}</span></div>
+              <p className="text-xs text-muted-foreground">{day(p.periodStart)} – {day(p.periodEnd)}</p>
+              <div className="flex items-center justify-between"><DotLabel {...(PAYOUT[p.status] || { label: p.status, dot: 'bg-slate-400' })} className="text-xs" /><MarkPaid p={p} /></div>
+            </div>
+          )}
+          empty={<div className="py-12 text-center text-sm text-muted-foreground">{payoutFilter === 'pending' ? 'No payouts are waiting for a transfer.' : 'No payouts yet — run a settlement cycle once sellers have a pending balance.'}</div>}
+        />
+      </section>
 
       <Dialog open={!!markPaidTarget} onOpenChange={(open) => !open && setMarkPaidTarget(null)}>
         <DialogContent className="sm:max-w-[425px]">

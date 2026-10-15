@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router';
 import { useDispatch, useSelector } from 'react-redux';
 import { AppDispatch, RootState } from '../store';
@@ -13,6 +13,8 @@ import { RadioGroup, RadioGroupItem } from '../components/ui/radio-group';
 import { getImageUrl } from '../utils/imageHelper';
 import { CreditCard, Wallet, CheckCircle, ShieldCheck, MapPin, Phone, Mail, User, ArrowLeft, ArrowRight, Tag, X, Check, Pencil, Plus } from 'lucide-react';
 import { toast } from 'sonner';
+import { useShippingQuote } from '../hooks/useShippingQuote';
+import { usePincodeLookup } from '../hooks/usePincodeLookup';
 
 interface SavedAddress {
   _id: string;
@@ -92,6 +94,7 @@ export const CheckoutPage = () => {
   }, [isAuthenticated]);
 
   const applySavedAddress = (addr: SavedAddress) => {
+    pinTyped.current = false;
     setSelectedAddressId(addr._id);
     setShippingInfo((prev) => ({
       ...prev,
@@ -128,9 +131,8 @@ export const CheckoutPage = () => {
   // free-shipping threshold and a fabricated 12% "GST" charge that the
   // backend never actually applied, so the total shown here right before
   // "Confirm Order" didn't match what the order was actually charged.
-  const FREE_SHIPPING_THRESHOLD = 499;
   const subtotal = total;
-  const shipping = subtotal > FREE_SHIPPING_THRESHOLD ? 0 : 50;
+  const shipping = useShippingQuote(subtotal, items.length).cost;
   const discount = appliedCoupon?.discount || 0;
   const finalTotal = subtotal - discount + shipping;
 
@@ -162,7 +164,21 @@ export const CheckoutPage = () => {
     });
   };
 
+  // Fill city/state only when the customer typed a new pincode — a saved address keeps its own wording
+  const pinTyped = useRef(false);
+  const pin = usePincodeLookup(shippingInfo.zipCode, (info) => {
+    if (pinTyped.current) setShippingInfo((prev) => ({ ...prev, city: info.city, state: info.state }));
+  });
+
   const validateForm = () => {
+    if (!/^[1-9][0-9]{5}$/.test(shippingInfo.zipCode)) {
+      toast.error('Enter a valid 6-digit pincode');
+      return false;
+    }
+    if (pin.blocking) {
+      toast.error(pin.status === 'invalid' ? pin.message : 'Checking your pincode, one moment');
+      return false;
+    }
     const required = ['fullName', 'email', 'phone', 'address', 'city', 'state', 'zipCode'];
     for (const field of required) {
       if (!shippingInfo[field as keyof typeof shippingInfo]) {
@@ -443,6 +459,24 @@ export const CheckoutPage = () => {
                         />
                       </div>
                       <div className="space-y-2">
+                        <Label htmlFor="zipCode" className="text-xs font-bold uppercase tracking-widest text-[var(--muted-foreground)] ml-1">Pincode</Label>
+                        <Input
+                          id="zipCode"
+                          name="zipCode"
+                          value={shippingInfo.zipCode}
+                          onChange={(e) => { pinTyped.current = true; handleInputChange({ ...e, target: { ...e.target, name: 'zipCode', value: e.target.value.replace(/\D/g, '').slice(0, 6) } } as any); }}
+                          placeholder="400001"
+                          className="h-14 rounded-lg border-[var(--border)] bg-[var(--secondary)] focus:bg-white transition-all font-bold"
+                          required
+                          inputMode="numeric"
+                          maxLength={6}
+                          aria-invalid={pin.status === 'invalid'}
+                        />
+                        {pin.status === 'checking' && <p className="text-xs text-[var(--muted-foreground)] ml-1">Checking pincode…</p>}
+                        {pin.status === 'invalid' && <p role="alert" className="text-xs font-semibold text-red-600 ml-1">{pin.message}</p>}
+                        {pin.status === 'valid' && <p className="text-xs text-[var(--muted-foreground)] ml-1">City and state filled in from your pincode</p>}
+                      </div>
+                      <div className="space-y-2">
                         <Label htmlFor="city" className="text-xs font-bold uppercase tracking-widest text-[var(--muted-foreground)] ml-1">City</Label>
                         <Input
                           id="city"
@@ -462,18 +496,6 @@ export const CheckoutPage = () => {
                           value={shippingInfo.state}
                           onChange={handleInputChange}
                           placeholder="Maharashtra"
-                          className="h-14 rounded-lg border-[var(--border)] bg-[var(--secondary)] focus:bg-white transition-all font-bold"
-                          required
-                        />
-                      </div>
-                      <div className="space-y-2">
-                        <Label htmlFor="zipCode" className="text-xs font-bold uppercase tracking-widest text-[var(--muted-foreground)] ml-1">Postal / ZIP Code</Label>
-                        <Input
-                          id="zipCode"
-                          name="zipCode"
-                          value={shippingInfo.zipCode}
-                          onChange={handleInputChange}
-                          placeholder="400001"
                           className="h-14 rounded-lg border-[var(--border)] bg-[var(--secondary)] focus:bg-white transition-all font-bold"
                           required
                         />

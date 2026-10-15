@@ -1,3 +1,4 @@
+import { getImageUrl } from '../utils/imageHelper';
 import { useState, useEffect } from 'react';
 import { useParams, Link } from 'react-router';
 import { useDispatch, useSelector } from 'react-redux';
@@ -93,7 +94,7 @@ export const BrandStorefrontPage = () => {
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-14 flex flex-col md:flex-row items-center md:items-start gap-8 text-center md:text-left">
           <div className="h-28 w-28 rounded-lg bg-white/10 border border-white/10 flex items-center justify-center overflow-hidden shrink-0">
             {brand.logo ? (
-              <ImageWithFallback src={brand.logo} alt={brand.name} className="w-full h-full object-cover" />
+              <ImageWithFallback src={getImageUrl(brand.logo)} alt={brand.name} className="w-full h-full object-cover" />
             ) : (
               <Award className="h-12 w-12 text-white/40" />
             )}

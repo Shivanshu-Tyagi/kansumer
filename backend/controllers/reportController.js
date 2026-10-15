@@ -1,32 +1,41 @@
+const SellerOrder = require('../models/SellerOrder');
 const Order = require('../models/Order');
 const Product = require('../models/Product');
 const User = require('../models/User');
 
+// One definition of "sales" across the admin: goods value (SellerOrder.subtotal)
+// of sub-orders that haven't been cancelled, returned or lost to RTO. Previously
+// this summed Order.finalAmount over EVERY order — pending, cancelled and
+// refunded included — and grouped by month number alone, so the same month of
+// different years merged into one bar.
+const NON_REVENUE = ['cancelled', 'returned', 'rto'];
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
 const getSalesReport = async (req, res, next) => {
   try {
-    const salesData = await Order.aggregate([
+    const rows = await SellerOrder.aggregate([
+      { $match: { status: { $nin: NON_REVENUE } } },
       {
         $group: {
-          _id: { $month: "$createdAt" },
-          revenue: { $sum: "$finalAmount" },
-          orders: { $sum: 1 }
+          _id: { y: { $year: '$createdAt' }, m: { $month: '$createdAt' } },
+          revenue: { $sum: '$subtotal' },
+          orderIds: { $addToSet: '$order' }
         }
       },
-      { $sort: { "_id": 1 } }
+      { $sort: { '_id.y': 1, '_id.m': 1 } }
     ]);
 
-    const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-    const formattedData = salesData.map(item => ({
-      month: months[item._id - 1],
-      revenue: item.revenue,
-      orders: item.orders,
-      avgOrder: item.orders > 0 ? Math.round(item.revenue / item.orders) : 0
-    }));
-
-    res.json({
-      success: true,
-      data: formattedData
+    const data = rows.map((r) => {
+      const orders = r.orderIds.length;
+      return {
+        month: `${MONTHS[r._id.m - 1]} ${r._id.y}`,
+        revenue: Math.round(r.revenue),
+        orders,
+        avgOrder: orders > 0 ? Math.round(r.revenue / orders) : 0
+      };
     });
+
+    res.json({ success: true, data });
   } catch (error) {
     next(error);
   }
@@ -34,39 +43,27 @@ const getSalesReport = async (req, res, next) => {
 
 const getProductReport = async (req, res, next) => {
   try {
-    const productStats = await Order.aggregate([
-      { $unwind: "$items" },
+    // Line items of the same revenue-counting sub-orders. (This used to group
+    // on `items.product`, a field that doesn't exist — the schema calls it
+    // `productId` — so every row grouped under null and the report was empty.)
+    const productStats = await SellerOrder.aggregate([
+      { $match: { status: { $nin: NON_REVENUE } } },
+      { $unwind: '$items' },
       {
         $group: {
-          _id: "$items.product",
-          sold: { $sum: "$items.quantity" },
-          revenue: { $sum: { $multiply: ["$items.price", "$items.quantity"] } }
+          _id: '$items.productId',
+          sold: { $sum: '$items.quantity' },
+          revenue: { $sum: '$items.total' }
         }
       },
-      {
-        $lookup: {
-          from: "products",
-          localField: "_id",
-          foreignField: "_id",
-          as: "productDetails"
-        }
-      },
-      { $unwind: "$productDetails" },
-      {
-        $project: {
-          product: "$productDetails.title",
-          sold: 1,
-          revenue: 1
-        }
-      },
+      { $lookup: { from: 'products', localField: '_id', foreignField: '_id', as: 'productDetails' } },
+      { $unwind: '$productDetails' },
+      { $project: { product: '$productDetails.title', sold: 1, revenue: 1 } },
       { $sort: { sold: -1 } },
       { $limit: 10 }
     ]);
 
-    res.json({
-      success: true,
-      data: productStats
-    });
+    res.json({ success: true, data: productStats });
   } catch (error) {
     next(error);
   }

@@ -39,7 +39,7 @@ const updateProfileSchema = Joi.object({
     street: Joi.string().allow('').max(200),
     city: Joi.string().allow('').max(100),
     state: Joi.string().allow('').max(100),
-    zipCode: Joi.string().allow('').max(20),
+    zipCode: Joi.alternatives().try(Joi.string().valid(''), Joi.string().pattern(/^[1-9][0-9]{5}$/).messages({ 'string.pattern.base': 'Enter a valid 6-digit pincode' })),
     country: Joi.string().allow('').max(60)
   })
 });
@@ -70,7 +70,7 @@ const addAddressSchema = Joi.object({
   street: Joi.string().required().max(200),
   city: Joi.string().required().max(100),
   state: Joi.string().required().max(100),
-  zipCode: Joi.string().required().max(20),
+  zipCode: Joi.string().pattern(/^[1-9][0-9]{5}$/).messages({ 'string.pattern.base': 'Enter a valid 6-digit pincode' }).required(),
   country: Joi.string().allow('', null).max(60),
   isDefault: Joi.boolean(),
 });
@@ -82,7 +82,7 @@ const updateAddressSchema = Joi.object({
   street: Joi.string().max(200),
   city: Joi.string().max(100),
   state: Joi.string().max(100),
-  zipCode: Joi.string().max(20),
+  zipCode: Joi.string().pattern(/^[1-9][0-9]{5}$/).messages({ 'string.pattern.base': 'Enter a valid 6-digit pincode' }),
   country: Joi.string().allow('', null).max(60),
 }).min(1);
 

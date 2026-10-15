@@ -72,4 +72,13 @@ const escalate = async (req, res, next) => {
   }
 };
 
-module.exports = { create, getMine, getOne, getMineAsSeller, getAllForAdmin, addMessage, resolve, escalate };
+const reopen = async (req, res, next) => {
+  try {
+    const complaint = await complaintService.reopen(req.params.id, { user: req.user, userType: req.userType }, req.body.reason);
+    res.json({ success: true, data: complaint });
+  } catch (error) {
+    next(error);
+  }
+};
+
+module.exports = { reopen, create, getMine, getOne, getMineAsSeller, getAllForAdmin, addMessage, resolve, escalate };

@@ -1,5 +1,4 @@
 import { Plus, X } from 'lucide-react';
-import { Card, CardContent, CardHeader, CardTitle } from './ui/card';
 import { Input } from './ui/input';
 import { Button } from './ui/button';
 
@@ -108,9 +107,11 @@ interface Props {
   state: VariantsState;
   onChange: (next: VariantsState) => void;
   defaultPrice: string;
+  /** Stock is entered per warehouse elsewhere, so this table leaves the stock column out */
+  hideStock?: boolean;
 }
 
-export function VariantsEditor({ state, onChange, defaultPrice }: Props) {
+export function VariantsEditor({ state, onChange, defaultPrice, hideStock }: Props) {
   const update = (options: OptionDraft[]) =>
     onChange({ ...state, options, rows: syncRows(options, state.rows, defaultPrice) });
 
@@ -118,11 +119,12 @@ export function VariantsEditor({ state, onChange, defaultPrice }: Props) {
     onChange({ ...state, rows: state.rows.map((r) => (r.key === key ? { ...r, ...patch } : r)) });
 
   return (
-    <Card className="border-border shadow-sm">
-      <CardHeader className="border-b border-border bg-secondary/50">
-        <CardTitle className="text-base font-semibold">Options (size, colour …)</CardTitle>
-      </CardHeader>
-      <CardContent className="space-y-5 p-6">
+    <section className="rounded-xl border bg-card">
+      <div className="px-5 py-4 border-b">
+        <h2 className="font-semibold">Options</h2>
+        <p className="text-sm text-muted-foreground mt-0.5">For products that come in sizes, colours or other choices.</p>
+      </div>
+      <div className="space-y-5 p-5">
         <label className="flex cursor-pointer items-start gap-3">
           <input
             type="checkbox"
@@ -189,7 +191,7 @@ export function VariantsEditor({ state, onChange, defaultPrice }: Props) {
                       <th className="px-3 py-2">Variant</th>
                       <th className="px-3 py-2">SKU</th>
                       <th className="px-3 py-2">Price (₹)</th>
-                      <th className="px-3 py-2">Stock</th>
+                      {!hideStock && <th className="px-3 py-2">Stock</th>}
                     </tr>
                   </thead>
                   <tbody>
@@ -216,7 +218,7 @@ export function VariantsEditor({ state, onChange, defaultPrice }: Props) {
                             onChange={(e) => updateRow(row.key, { price: e.target.value })}
                           />
                         </td>
-                        <td className="px-3 py-2">
+                        {!hideStock && <td className="px-3 py-2">
                           <Input
                             aria-label={`Stock for ${variantLabel(row)}`}
                             className="h-9 w-24"
@@ -225,7 +227,7 @@ export function VariantsEditor({ state, onChange, defaultPrice }: Props) {
                             value={row.stock}
                             onChange={(e) => updateRow(row.key, { stock: e.target.value })}
                           />
-                        </td>
+                        </td>}
                       </tr>
                     ))}
                   </tbody>
@@ -236,7 +238,7 @@ export function VariantsEditor({ state, onChange, defaultPrice }: Props) {
             )}
           </>
         )}
-      </CardContent>
-    </Card>
+      </div>
+    </section>
   );
 }

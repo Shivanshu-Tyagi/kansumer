@@ -10,7 +10,7 @@ afterEach(() => db.clearDatabase());
 afterAll(() => db.disconnect());
 
 const HEADERS = ['Title', 'Short Description', 'Long Description', 'Category', 'Subcategory', 'SKU', 'Price', 'Compare At Price', 'Cost', 'Stock', 'Weight', 'Weight Unit', 'Meta Title', 'Meta Description', 'URL Slug'];
-const row = (o) => ({ Title: 'Item', 'Short Description': 's', 'Long Description': 'l', Category: 'Automotive, Car & Accessories', Subcategory: '', SKU: 'A1', Price: 100, 'Compare At Price': 0, Cost: 0, Stock: 5, Weight: 0, 'Weight Unit': 'kg', 'Meta Title': '', 'Meta Description': '', 'URL Slug': '', ...o });
+const row = (o) => ({ Title: 'Item', 'Short Description': 'A sturdy everyday item for daily use.', 'Long Description': 'A sturdy everyday item made from quality materials, with clear sizing and care details for buyers.', Category: 'Automotive, Car & Accessories', Subcategory: '', SKU: 'A1', Price: 100, 'Compare At Price': 150, Cost: 0, Stock: 5, Weight: 0, 'Weight Unit': 'kg', 'Meta Title': '', 'Meta Description': '', 'URL Slug': '', ...o });
 const csv = (rows) => {
   const wb = XLSX.utils.book_new();
   XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(rows, { header: HEADERS }), 'Products');

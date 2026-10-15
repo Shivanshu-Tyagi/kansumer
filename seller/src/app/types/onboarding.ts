@@ -113,6 +113,7 @@ export interface Sla {
   dispatchTimeDays?: number;
   returnWindowDays?: number;
   workingDays?: string[];
+  freeDelivery?: { enabled?: boolean; minOrderAmount?: number };
   returnPolicy?: string;
   supportEmail?: string;
   supportPhone?: string;
@@ -159,6 +160,7 @@ export type StepKey =
   | 'tax'
   | 'registeredAddress'
   | 'pickupLocations'
+  | 'brands'
   | 'bank'
   | 'documents'
   | 'grievanceOfficer'

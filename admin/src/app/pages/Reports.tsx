@@ -1,3 +1,4 @@
+import { SortHead, useSort } from '../components/SortHeader';
 import { useEffect } from 'react';
 import { useSelector, useDispatch } from 'react-redux';
 import { RootState, AppDispatch } from '../store';
@@ -8,8 +9,6 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '../components/ui/tabs'
 import {
   BarChart,
   Bar,
-  LineChart,
-  Line,
   XAxis,
   YAxis,
   CartesianGrid,
@@ -29,6 +28,17 @@ import { Card, CardContent, CardHeader, CardTitle } from '../components/ui/card'
 export function Reports() {
   const dispatch = useDispatch<AppDispatch>();
   const { salesData, productData, loading } = useSelector((state: RootState) => state.report);
+  const monthSort = useSort(salesData, {
+    month: (r: any) => Date.parse(r.month) || r.month,
+    revenue: (r: any) => r.revenue,
+    orders: (r: any) => r.orders,
+    avg: (r: any) => r.avgOrder,
+  }, { revenue: 'desc', orders: 'desc', avg: 'desc' });
+  const productSort = useSort(productData, {
+    product: (r: any) => r.product,
+    sold: (r: any) => r.sold,
+    revenue: (r: any) => r.revenue,
+  }, { sold: 'desc', revenue: 'desc' });
 
   useEffect(() => {
     dispatch(fetchSalesReport());
@@ -80,8 +90,8 @@ export function Reports() {
         <TabsContent value="sales" className="space-y-6 outline-none m-0 border-none">
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-6">
             {[
-                { label: 'Total Revenue', value: totalRevenue, icon: IndianRupee, color: 'text-blue-600', bg: 'bg-blue-50' },
-                { label: 'Total Orders', value: totalOrders, icon: BarChart3, color: 'text-green-600', bg: 'bg-green-50' },
+                { label: 'Sales (excl. cancelled & returned)', value: totalRevenue, icon: IndianRupee, color: 'text-blue-600', bg: 'bg-blue-50' },
+                { label: 'Orders with sales', value: totalOrders, icon: BarChart3, color: 'text-green-600', bg: 'bg-green-50' },
                 { label: 'Avg. Order Value', value: avgAOV, icon: PieChart, color: 'text-amber-600', bg: 'bg-amber-50' }
             ].map(stat => (
               <Card key={stat.label} className="border-gray-200 shadow-sm">
@@ -104,47 +114,31 @@ export function Reports() {
             ))}
           </div>
 
-          <Card className="border-gray-200 shadow-sm">
+          <Card className="gap-0 border-gray-200 shadow-sm">
             <CardHeader className="border-b border-gray-100 bg-gray-50/30">
-              <CardTitle className="text-base font-semibold">Revenue Trend</CardTitle>
+              <CardTitle className="text-base font-semibold">Sales by month</CardTitle>
             </CardHeader>
             <CardContent className="p-6">
               <div className="h-[350px] w-full">
                 <ResponsiveContainer width="100%" height="100%">
-                  <LineChart data={salesData} margin={{ top: 5, right: 10, left: 0, bottom: 0 }}>
+                  <BarChart data={salesData} margin={{ top: 5, right: 10, left: 0, bottom: 0 }}>
                     <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#f0f0f0" />
-                    <XAxis 
-                      dataKey="month" 
-                      axisLine={false} 
-                      tickLine={false} 
-                      tick={{fill: '#94a3b8', fontSize: 12}} 
-                      dy={10}
+                    <XAxis dataKey="month" axisLine={false} tickLine={false} tick={{ fill: '#94a3b8', fontSize: 12 }} dy={10} />
+                    <YAxis axisLine={false} tickLine={false} tick={{ fill: '#94a3b8', fontSize: 12 }} tickFormatter={(value) => (value >= 1000 ? `₹${value / 1000}k` : `₹${value}`)} />
+                    <Tooltip
+                      cursor={{ fill: 'rgba(148,163,184,0.12)' }}
+                      contentStyle={{ borderRadius: '12px', border: '1px solid #e2e8f0', boxShadow: '0 4px 6px -1px rgb(0 0 0 / 0.1)' }}
+                      formatter={(value: any) => [`₹${value.toLocaleString('en-IN')}`, 'Sales']}
                     />
-                    <YAxis 
-                      axisLine={false} 
-                      tickLine={false} 
-                      tick={{fill: '#94a3b8', fontSize: 12}} 
-                      tickFormatter={(value) => `₹${value / 1000}k`}
-                    />
-                    <Tooltip 
-                      contentStyle={{borderRadius: '12px', border: '1px solid #e2e8f0', boxShadow: '0 4px 6px -1px rgb(0 0 0 / 0.1)'}} 
-                      formatter={(value: any) => [`₹${value.toLocaleString()}`, 'Revenue']}
-                    />
-                    <Line 
-                      type="monotone" 
-                      dataKey="revenue" 
-                      stroke="#3B82F6" 
-                      strokeWidth={3} 
-                      dot={{r: 4, fill: '#3B82F6', strokeWidth: 2, stroke: '#fff'}} 
-                      activeDot={{r: 6, strokeWidth: 0}} 
-                    />
-                  </LineChart>
+                    {/* One bar per month: reads correctly whether there is one month of data or twelve */}
+                    <Bar dataKey="revenue" fill="#3B82F6" radius={[6, 6, 0, 0]} maxBarSize={72} />
+                  </BarChart>
                 </ResponsiveContainer>
               </div>
             </CardContent>
           </Card>
 
-          <Card className="border-gray-200 shadow-sm overflow-hidden">
+          <Card className="gap-0 border-gray-200 shadow-sm overflow-hidden">
             <CardHeader className="border-b border-gray-100 bg-gray-50/30">
               <CardTitle className="text-base font-semibold">Monthly Breakdown</CardTitle>
             </CardHeader>
@@ -152,14 +146,14 @@ export function Reports() {
               <Table>
                 <TableHeader>
                   <TableRow className="bg-gray-50/50 hover:bg-gray-50/50 border-gray-100">
-                    <TableHead className="font-semibold py-4 pl-6">Month</TableHead>
-                    <TableHead className="font-semibold">Revenue</TableHead>
-                    <TableHead className="font-semibold">Orders</TableHead>
-                    <TableHead className="font-semibold text-right pr-6">Avg. Order Value</TableHead>
+                    <SortHead label="Month" sortKey="month" sort={monthSort.sort} onSort={monthSort.toggle} className="font-semibold py-4 pl-6" />
+                    <SortHead label="Revenue" sortKey="revenue" sort={monthSort.sort} onSort={monthSort.toggle} className="font-semibold" />
+                    <SortHead label="Orders" sortKey="orders" sort={monthSort.sort} onSort={monthSort.toggle} className="font-semibold" />
+                    <SortHead label="Avg. Order Value" sortKey="avg" sort={monthSort.sort} onSort={monthSort.toggle} className="font-semibold pr-6" align="right" />
                   </TableRow>
                 </TableHeader>
                 <TableBody>
-                  {salesData.map((row) => (
+                  {monthSort.rows.map((row) => (
                     <TableRow key={row.month} className="hover:bg-gray-50/50 transition-colors border-gray-100">
                       <TableCell className="font-medium text-gray-900 py-4 pl-6">{row.month}</TableCell>
                       <TableCell className="font-semibold text-gray-900">₹{row.revenue.toLocaleString()}</TableCell>
@@ -174,7 +168,7 @@ export function Reports() {
         </TabsContent>
 
         <TabsContent value="products" className="space-y-6 outline-none m-0 border-none">
-          <Card className="border-gray-200 shadow-sm">
+          <Card className="gap-0 border-gray-200 shadow-sm">
             <CardHeader className="border-b border-gray-100 bg-gray-50/30">
               <CardTitle className="text-base font-semibold">Best Selling Products</CardTitle>
             </CardHeader>
@@ -206,7 +200,7 @@ export function Reports() {
             </CardContent>
           </Card>
 
-          <Card className="border-gray-200 shadow-sm overflow-hidden">
+          <Card className="gap-0 border-gray-200 shadow-sm overflow-hidden">
             <CardHeader className="border-b border-gray-100 bg-gray-50/30">
               <CardTitle className="text-base font-semibold">Product Performance Details</CardTitle>
             </CardHeader>
@@ -214,13 +208,13 @@ export function Reports() {
               <Table>
                 <TableHeader>
                   <TableRow className="bg-gray-50/50 hover:bg-gray-50/50 border-gray-100">
-                    <TableHead className="font-semibold py-4 pl-6">Product Name</TableHead>
-                    <TableHead className="font-semibold text-center">Units Sold</TableHead>
-                    <TableHead className="font-semibold text-right pr-6">Revenue Generated</TableHead>
+                    <SortHead label="Product Name" sortKey="product" sort={productSort.sort} onSort={productSort.toggle} className="font-semibold py-4 pl-6" />
+                    <SortHead label="Units Sold" sortKey="sold" sort={productSort.sort} onSort={productSort.toggle} className="font-semibold" align="center" />
+                    <SortHead label="Revenue Generated" sortKey="revenue" sort={productSort.sort} onSort={productSort.toggle} className="font-semibold pr-6" align="right" />
                   </TableRow>
                 </TableHeader>
                 <TableBody>
-                  {productData.map((row) => (
+                  {productSort.rows.map((row) => (
                     <TableRow key={row.product} className="hover:bg-gray-50/50 transition-colors border-gray-100">
                       <TableCell className="font-medium text-gray-900 py-4 pl-6">{row.product}</TableCell>
                       <TableCell className="text-center font-semibold text-blue-600">{row.sold}</TableCell>

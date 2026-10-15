@@ -1,3 +1,4 @@
+const { sendCsv } = require('../utils/csv');
 const orderService = require('../services/orderService');
 const sellerOrderService = require('../services/sellerOrderService');
 const Cart = require('../models/Cart');
@@ -33,6 +34,15 @@ const getOrderById = async (req, res, next) => {
       success: true,
       data: order
     });
+  } catch (error) {
+    next(error);
+  }
+};
+
+const exportAllOrders = async (req, res, next) => {
+  try {
+    const { headers, rows } = await orderService.exportAllOrders(req.query);
+    sendCsv(res, 'orders', headers, rows);
   } catch (error) {
     next(error);
   }
@@ -144,6 +154,7 @@ module.exports = {
   getUserOrders,
   getOrderById,
   getAllOrders,
+  exportAllOrders,
   trackOrder,
   trackShipment,
   applyCoupon,

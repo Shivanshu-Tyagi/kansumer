@@ -12,9 +12,10 @@ const SellerProfile = require('../models/SellerProfile');
 const { escapeRegex, scalar } = require('../utils/helpers');
 const mailService = require('./mailService');
 const shippingService = require('./shippingService');
-const platformSettingsService = require('./platformSettingsService');
 const returnService = require('./returnService');
 const complaintService = require('./complaintService');
+const cartService = require('./cartService');
+const { quoteShipping } = require('../utils/shippingPolicy');
 
 const httpError = (message, status) => {
   const err = new Error(message);
@@ -365,7 +366,7 @@ const createOrder = async (userId, orderData) => {
     appliedCoupon = coupon;
   }
 
-  const shippingCost = cart.totalAmount > 499 ? 0 : 50;
+  const shippingCost = quoteShipping(cart.totalAmount, await cartService.sellerShares(cart)).cost;
   const finalAmount = cart.totalAmount - discountAmount + shippingCost;
 
   const orderItems = cart.items.map(item => ({
@@ -380,14 +381,13 @@ const createOrder = async (userId, orderData) => {
     total: item.price * item.quantity
   }));
 
-  // Split into one SellerOrder per seller in the cart. Commission is stamped
-  // at creation time so a later rate change never rewrites past orders.
+  // Split into one SellerOrder per seller in the cart. A seller is owed the
+  // full subtotal of their items — the platform takes no cut.
   // A platform coupon (couponSellerId null) doesn't touch any seller's
   // subtotal — the gap between what the customer paid and what sellers are
   // owed is simply absorbed by the platform, as it always has been. A
   // seller-owned coupon reduces *only* that seller's own subtotal (and so
-  // their commission base and payable) — they're the one funding it.
-  const commissionPercent = await platformSettingsService.getCommissionPercent();
+  // their payable) — they're the one funding it.
   const bySeller = new Map();
   cart.items.forEach((item, idx) => {
     const sellerId = String(item.productId.seller);
@@ -403,12 +403,31 @@ const createOrder = async (userId, orderData) => {
   // placement (see SellerOrder.js and jobs/slaEnforcement.js), not later.
   const now = new Date();
   const defaultLocationBySeller = new Map();
+  const locationNames = new Map();
   const dispatchDeadlineBySeller = new Map();
+  const returnWindowBySeller = new Map();
   for (const sellerId of bySeller.keys()) {
-    const profile = await SellerProfile.findOne({ user: sellerId }, 'pickupLocations agreement.sla.dispatchTimeDays').lean();
-    const loc = (profile?.pickupLocations || []).find((l) => l.isDefault && l.isActive !== false);
+    const profile = await SellerProfile.findOne({ user: sellerId }, 'pickupLocations agreement.sla.dispatchTimeDays agreement.sla.returnWindowDays').lean();
+    const activeLocations = (profile?.pickupLocations || []).filter((l) => l.isActive !== false);
+    const loc = activeLocations.find((l) => l.isDefault);
     defaultLocationBySeller.set(sellerId, loc ? { id: loc.locationId, name: loc.name } : null);
-    const dispatchDays = profile?.agreement?.sla?.dispatchTimeDays ?? 2;
+    // Ship from the warehouse that can supply the whole order, when there is one
+    const lines = cart.items.filter((i) => String(i.productId.seller) === sellerId).map((i) => ({ product: i.productId, variantId: i.variantId, quantity: i.quantity }));
+    const chosen = inventory.pickFulfilmentLocation(activeLocations, lines);
+    if (chosen) {
+      const chosenLoc = activeLocations.find((l) => l.locationId === chosen);
+      defaultLocationBySeller.set(sellerId, { id: chosenLoc.locationId, name: chosenLoc.name });
+    }
+    locationNames.set(sellerId, new Map(activeLocations.map((l) => [l.locationId, l.name])));
+
+    // Service levels are per product, with the seller's agreement as the fallback for products
+    // that predate them. One shipment carries all of this seller's items, so it has to leave
+    // in time for the slowest product; the return window is the strictest among them.
+    const sellerProducts = cart.items.filter((i) => String(i.productId.seller) === sellerId).map((i) => i.productId);
+    const defaultDispatch = profile?.agreement?.sla?.dispatchTimeDays ?? 2;
+    const defaultReturn = profile?.agreement?.sla?.returnWindowDays ?? 7;
+    const dispatchDays = Math.max(...sellerProducts.map((p) => p.dispatchTimeDays ?? defaultDispatch));
+    returnWindowBySeller.set(sellerId, Math.min(...sellerProducts.map((p) => p.returnWindowDays ?? defaultReturn)));
     dispatchDeadlineBySeller.set(sellerId, new Date(now.getTime() + dispatchDays * 24 * 60 * 60 * 1000));
   }
 
@@ -431,15 +450,18 @@ const createOrder = async (userId, orderData) => {
         // value before this order — comparing it against the new value is how
         // a low-stock crossing gets noticed at all, not a separate read. For
         // a variant product the crossing is judged on that variant's stock.
-        const claimed = await inventory.claimStock({
+        const claim = await inventory.claimStock({
           productId: item.productId._id,
           variantId: item.variantId,
           quantity: item.quantity,
           session,
+          preferLocationId: defaultLocationBySeller.get(String(item.productId.seller))?.id,
         });
-        if (!claimed) {
+        if (!claim) {
           throw new Error(`Insufficient stock for ${item.productId.title}${item.variantLabel ? ` (${item.variantLabel})` : ''}`);
         }
+        const claimed = claim.before;
+        if (claim.allocations.length) orderItems[cart.items.indexOf(item)].allocations = claim.allocations;
         const variantBefore = item.variantId ? claimed.variants.id(item.variantId) : null;
         const oldStock = variantBefore ? variantBefore.stock : claimed.stock;
         const newStock = oldStock - item.quantity;
@@ -486,20 +508,29 @@ const createOrder = async (userId, orderData) => {
         if (couponSellerId && sellerId === couponSellerId) {
           subtotal = round2(Math.max(0, subtotal - discountAmount));
         }
-        const commissionAmount = round2((subtotal * commissionPercent) / 100);
-        const payableAmount = round2(subtotal - commissionAmount);
-        const defaultLocation = defaultLocationBySeller.get(sellerId);
+        const payableAmount = subtotal;
+        // Ship from where the units actually came from: one warehouse if they all did, otherwise
+        // the one supplying most of them (and the order is flagged so the seller knows to pack from several)
+        let defaultLocation = defaultLocationBySeller.get(sellerId);
+        const taken = new Map();
+        for (const it of items) for (const a of it.allocations || []) taken.set(a.locationId, (taken.get(a.locationId) || 0) + a.quantity);
+        const fulfilmentSplit = taken.size > 1;
+        if (taken.size) {
+          const [topId] = [...taken].sort((a, b) => b[1] - a[1])[0];
+          const topName = locationNames.get(sellerId)?.get(topId);
+          if (topName) defaultLocation = { id: topId, name: topName };
+        }
         const sellerOrderDoc = new SellerOrder({
           order: order._id,
           seller: sellerId,
           items,
           subtotal,
-          commissionPercent,
-          commissionAmount,
           payableAmount,
           pickupLocationId: defaultLocation?.id || null,
           pickupLocationName: defaultLocation?.name || null,
+          fulfilmentSplit,
           dispatchDeadline: dispatchDeadlineBySeller.get(sellerId),
+          returnWindowDays: returnWindowBySeller.get(sellerId),
         });
         await sellerOrderDoc.save({ session });
         sellerOrderDocs.push(sellerOrderDoc);
@@ -564,6 +595,11 @@ const getOrderById = async (orderId, userId) => {
   return enrichOrder(order, sellerOrders);
 };
 
+// Sortable columns of the admin Orders screen (the screen holds one page, so sorting has to happen here)
+const STATUS_FLOW = ['pending', 'processing', 'shipped', 'in_transit', 'out_for_delivery', 'delivered', 'failed_delivery', 'rto', 'returned', 'cancelled'];
+const ADMIN_DIRECT_SORTS = { createdAt: 'createdAt', finalAmount: 'finalAmount', paymentStatus: 'paymentStatus', customer: 'shippingAddress.name' };
+const ADMIN_DERIVED_SORTS = { status: true };
+
 const getAllOrders = async (query = {}) => {
   const { page = 1, limit = 20, status, paymentStatus, search, userId } = query;
 
@@ -584,11 +620,34 @@ const getAllOrders = async (query = {}) => {
   }
 
   const total = await Order.countDocuments(filter);
-  const orders = await Order.find(filter)
-    .populate('userId', 'name email phone')
-    .sort({ createdAt: -1 })
-    .skip((page - 1) * limit)
-    .limit(parseInt(limit));
+  const pageNum = parseInt(page);
+  const limitNum = parseInt(limit);
+  const dir = scalar(query.sortOrder) === 'asc' ? 1 : -1;
+  const sortBy = scalar(query.sortBy);
+  let orders;
+  if (sortBy && Object.prototype.hasOwnProperty.call(ADMIN_DERIVED_SORTS, sortBy)) {
+    // Status is derived from the seller sub-orders (workflow position, not alphabet), so rank in an aggregate
+    // that orders the whole result set and then load full documents for just this page.
+    const ids = await Order.aggregate([
+      { $match: filter },
+      { $lookup: { from: SellerOrder.collection.name, localField: '_id', foreignField: 'order', as: '_s' } },
+      { $addFields: { _rank: { $ifNull: [{ $min: { $map: { input: '$_s', as: 's', in: { $indexOfArray: [STATUS_FLOW, '$$s.status'] } } } }, 99] } } },
+      { $sort: { _rank: dir, createdAt: -1, _id: -1 } },
+      { $skip: (pageNum - 1) * limitNum },
+      { $limit: limitNum },
+      { $project: { _id: 1 } },
+    ]);
+    const order = ids.map((d) => String(d._id));
+    const docs = await Order.find({ _id: { $in: order } }).populate('userId', 'name email phone');
+    orders = docs.sort((x, y) => order.indexOf(String(x._id)) - order.indexOf(String(y._id)));
+  } else {
+    const field = ADMIN_DIRECT_SORTS[sortBy] || 'createdAt';
+    orders = await Order.find(filter)
+      .populate('userId', 'name email phone')
+      .sort({ [field]: dir, _id: -1 })
+      .skip((pageNum - 1) * limitNum)
+      .limit(limitNum);
+  }
 
   const sellerOrders = await sellerOrdersFor(orders.map((o) => o._id));
   const byOrder = new Map();
@@ -607,6 +666,31 @@ const getAllOrders = async (query = {}) => {
       limit: parseInt(limit)
     }
   };
+};
+
+/** Flat CSV rows for the admin: one row per order, same filters as the Orders screen. */
+const exportAllOrders = async (query = {}) => {
+  const orders = [];
+  for (let page = 1; page <= 100; page += 1) {
+    const result = await getAllOrders({ ...query, page, limit: 100 });
+    orders.push(...result.orders);
+    if (page >= result.pagination.pages) break;
+  }
+  const headers = [
+    'Order number', 'Order date', 'Order status', 'Customer', 'Email', 'Phone', 'City', 'State', 'PIN',
+    'Items', 'Subtotal', 'Discount', 'Coupon', 'Shipping', 'Total', 'Payment method', 'Payment status', 'Sellers',
+  ];
+  const rows = orders.map((o) => {
+    const a = o.shippingAddress || {};
+    const u = o.userId || {};
+    const sellers = [...new Set((o.sellerOrders || []).map((so) => so.seller?.businessName || so.seller?.name).filter(Boolean))].join('; ');
+    return [
+      o.orderNumber, o.createdAt, o.orderStatus, a.name || u.name, u.email, a.phone || u.phone, a.city, a.state, a.zipCode,
+      (o.items || []).reduce((n, it) => n + (it.quantity || 0), 0), o.totalAmount, o.discountAmount || 0, o.couponCode, o.shippingCost || 0,
+      o.finalAmount, o.paymentMethod, o.paymentStatus, sellers,
+    ];
+  });
+  return { headers, rows };
 };
 
 const updatePaymentStatus = async (orderId, paymentStatus, paymentId = null) => {
@@ -737,6 +821,7 @@ module.exports = {
   getUserOrders,
   getOrderById,
   getAllOrders,
+  exportAllOrders,
   updatePaymentStatus,
   cancelOrder,
   adminCancelOrder,

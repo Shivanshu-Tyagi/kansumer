@@ -1,22 +1,21 @@
+import { SortHead, SortState } from '../components/SortHeader';
 import { useEffect, useState } from 'react';
 import { useSelector, useDispatch } from 'react-redux';
 import { RootState, AppDispatch } from '../store';
 import { fetchOrders, cancelOrder, Order } from '../store/slices/orderSlice';
-import { Eye, ShoppingBag, Truck, CheckCircle2, Clock, Loader2, IndianRupee, CreditCard, AlertTriangle, ChevronLeft, ChevronRight, Ban } from 'lucide-react';
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from '../components/ui/table';
+import { Search, X, ShoppingBag, Loader2, AlertTriangle, ChevronLeft, ChevronRight, Ban } from 'lucide-react';
 import { Badge } from '../components/ui/badge';
-import { Tabs, TabsList, TabsTrigger } from '../components/ui/tabs';
-import { Card, CardContent } from '../components/ui/card';
 import { Button } from '../components/ui/button';
+import { ExportButton } from '../components/ExportButton';
+import { Input } from '../components/ui/input';
+import { Skeleton } from '../components/ui/skeleton';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../components/ui/select';
+import { useDebounced } from '../hooks/useProductPage';
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from '../components/ui/sheet';
 import { toast } from 'sonner';
+import { StatTiles } from '../components/StatTiles';
+import { useScreenStats } from '../hooks/useScreenStats';
+import { ShoppingBag as StatShoppingBag, Clock as StatClock, Truck as StatTruck, CheckCircle2 as StatCheckCircle2, TriangleAlert as StatTriangleAlert } from 'lucide-react';
 
 const STATUS_TABS = ['all', 'pending', 'processing', 'shipped', 'in_transit', 'out_for_delivery', 'delivered', 'failed_delivery', 'rto', 'cancelled'];
 const PAGE_SIZE = 20;
@@ -25,7 +24,25 @@ export function Orders() {
   const dispatch = useDispatch<AppDispatch>();
   const { orders, pagination, loading, error } = useSelector((state: RootState) => state.order);
   const [activeTab, setActiveTab] = useState('all');
-  const [page, setPage] = useState(1);
+  const stats = useScreenStats<{ total: number; toDispatch: number; inTransit: number; delivered: number; needsAttention: number }>('admin', 'orders', orders);
+  const [search, setSearch] = useState('');
+  const debouncedSearch = useDebounced(search);
+  // Page is remembered with the filters it belongs to: changing a filter reads as page 1
+  // immediately (no extra fetch with new filter + old page)
+  const [pageState, setPageState] = useState({ key: '', page: 1 });
+  // Sorted by the server, which orders the whole list (the screen only ever holds one page)
+  const [sort, setSort] = useState<SortState | null>(null);
+  const FIRST_DIR: Record<string, 'asc' | 'desc'> = { createdAt: 'desc', finalAmount: 'desc' };
+  const toggleSort = (key: string) =>
+    setSort((cur) => {
+      const first = FIRST_DIR[key] || 'asc';
+      if (!cur || cur.key !== key) return { key, dir: first };
+      if (cur.dir === first) return { key, dir: first === 'asc' ? 'desc' : 'asc' };
+      return null;
+    });
+  const filterKey = `${activeTab}|${debouncedSearch}|${sort?.key}|${sort?.dir}`;
+  const page = pageState.key === filterKey ? pageState.page : 1;
+  const setPage = (fn: (p: number) => number) => setPageState({ key: filterKey, page: fn(page) });
   const [selectedOrder, setSelectedOrder] = useState<Order | null>(null);
   const [cancelling, setCancelling] = useState(false);
 
@@ -34,13 +51,10 @@ export function Orders() {
   // most-recent orders happened to already be fetched — switching tabs
   // resets to page 1 of that status's own real result set.
   useEffect(() => {
-    dispatch(fetchOrders({ page, limit: PAGE_SIZE, status: activeTab === 'all' ? undefined : activeTab }));
-  }, [dispatch, activeTab, page]);
+    dispatch(fetchOrders({ page, limit: PAGE_SIZE, status: activeTab === 'all' ? undefined : activeTab, search: debouncedSearch || undefined, sortBy: sort?.key, sortOrder: sort?.dir }));
+  }, [dispatch, activeTab, page, debouncedSearch, sort]);
 
-  const handleTabChange = (value: string) => {
-    setActiveTab(value);
-    setPage(1);
-  };
+  const handleTabChange = (value: string) => setActiveTab(value);
 
   // Admin previously had no way to cancel or intervene on a whole Order at
   // all — only ever a viewer. Same real scope as the customer's own cancel
@@ -86,85 +100,44 @@ export function Orders() {
     }
   };
 
-  const orderTable = (
-    <div className="overflow-x-auto">
-      <Table>
-        <TableHeader>
-          <TableRow className="bg-gray-50/50 hover:bg-gray-50/50 border-gray-100">
-            <TableHead className="font-semibold py-4">Order Details</TableHead>
-            <TableHead className="font-semibold">Customer</TableHead>
-            <TableHead className="font-semibold">Amount</TableHead>
-            <TableHead className="font-semibold">Status</TableHead>
-            <TableHead className="font-semibold">Payment</TableHead>
-            <TableHead className="font-semibold text-right">Action</TableHead>
-          </TableRow>
-        </TableHeader>
-        <TableBody>
-          {orders?.map((order) => (
-            <TableRow key={order._id} className="hover:bg-gray-50/50 transition-colors border-gray-100">
-              <TableCell className="py-4">
-                  <p className="text-xs font-bold text-blue-600 bg-blue-50 px-2 py-0.5 rounded-md inline-block mb-1">
-                    #{order.orderNumber}
-                  </p>
-                  <p className="text-xs text-gray-500">{new Date(order.createdAt).toLocaleDateString()}</p>
-              </TableCell>
-              <TableCell>
-                <p className="font-semibold text-gray-900 text-sm">{order.userId?.name || 'Guest User'}</p>
-                <p className="text-xs text-gray-500 truncate max-w-[150px]">{order.userId?.email || 'No email'}</p>
-              </TableCell>
-              <TableCell>
-                  <div className="flex flex-col">
-                    <div className="flex items-center gap-0.5 font-semibold text-gray-900">
-                      <IndianRupee className="h-3.5 w-3.5" />
-                      {order.finalAmount?.toLocaleString()}
-                    </div>
-                    <div className="flex items-center gap-1 text-[10px] text-gray-500 uppercase tracking-wider font-medium">
-                      <CreditCard className="h-3 w-3" />
-                      {order.paymentMethod}
-                    </div>
-                  </div>
-              </TableCell>
-              <TableCell>
-                {getStatusBadge(order.orderStatus || 'pending')}
-              </TableCell>
-              <TableCell>
-                {getPaymentBadge(order.paymentStatus || 'pending')}
-              </TableCell>
-              <TableCell className="text-right">
-                <Button variant="ghost" size="icon" className="h-8 w-8 text-gray-500" onClick={() => setSelectedOrder(order)}>
-                  <Eye className="h-4 w-4" />
-                </Button>
-              </TableCell>
-            </TableRow>
-          ))}
-          {orders.length === 0 && !loading && (
-            <TableRow>
-              <TableCell colSpan={6} className="py-12 text-center">
-                <ShoppingBag className="h-8 w-8 text-gray-300 mx-auto mb-3" />
-                <p className="text-gray-500 font-medium">No orders found</p>
-              </TableCell>
-            </TableRow>
-          )}
-        </TableBody>
-      </Table>
-
-      {pagination && pagination.pages > 1 && (
-        <div className="flex items-center justify-between px-4 py-3 border-t border-gray-100">
-          <p className="text-xs text-gray-500">
-            Page {pagination.page} of {pagination.pages} · {pagination.total} orders
-          </p>
-          <div className="flex items-center gap-2">
-            <Button variant="outline" size="sm" disabled={page <= 1} onClick={() => setPage((p) => p - 1)}>
-              <ChevronLeft className="h-4 w-4 mr-1" /> Previous
-            </Button>
-            <Button variant="outline" size="sm" disabled={page >= pagination.pages} onClick={() => setPage((p) => p + 1)}>
-              Next <ChevronRight className="h-4 w-4 ml-1" />
-            </Button>
-          </div>
-        </div>
-      )}
-    </div>
-  );
+  // Table status: a dot + words, colour only where something needs attention
+  const DOT: Record<string, { label: string; dot: string; text?: string }> = {
+    pending: { label: 'To accept', dot: 'bg-amber-500', text: 'text-amber-700' },
+    processing: { label: 'To ship', dot: 'bg-blue-500' },
+    shipped: { label: 'Shipped', dot: 'bg-blue-500' },
+    in_transit: { label: 'In transit', dot: 'bg-blue-500' },
+    out_for_delivery: { label: 'Out for delivery', dot: 'bg-blue-500' },
+    delivered: { label: 'Delivered', dot: 'bg-emerald-500' },
+    failed_delivery: { label: 'Delivery failed', dot: 'bg-rose-500', text: 'text-rose-700' },
+    rto: { label: 'Returning to seller', dot: 'bg-rose-500', text: 'text-rose-700' },
+    cancelled: { label: 'Cancelled', dot: 'bg-slate-400', text: 'text-muted-foreground' },
+    returned: { label: 'Returned', dot: 'bg-slate-400', text: 'text-muted-foreground' },
+  };
+  const dotLabel = (status: string, key: 'orders' | 'pay' = 'orders') => {
+    const pay: Record<string, { label: string; dot: string; text?: string }> = {
+      paid: { label: 'Paid', dot: 'bg-emerald-500' },
+      pending: { label: 'Unpaid', dot: 'bg-amber-500', text: 'text-amber-700' },
+      failed: { label: 'Failed', dot: 'bg-rose-500', text: 'text-rose-700' },
+      refunded: { label: 'Refunded', dot: 'bg-slate-400', text: 'text-muted-foreground' },
+      partially_refunded: { label: 'Part refunded', dot: 'bg-slate-400', text: 'text-muted-foreground' },
+    };
+    const m = (key === 'pay' ? pay : DOT)[status] || { label: status, dot: 'bg-slate-400' };
+    return (
+      <span className={`inline-flex items-center gap-2 text-sm whitespace-nowrap ${m.text || ''}`}>
+        <span className={`h-2 w-2 rounded-full ${m.dot}`} aria-hidden />
+        {m.label}
+      </span>
+    );
+  };
+  const FILTER_LABEL: Record<string, string> = {
+    all: 'All orders', pending: 'To accept', processing: 'To ship', shipped: 'Shipped', in_transit: 'In transit', out_for_delivery: 'Out for delivery',
+    delivered: 'Delivered', failed_delivery: 'Delivery failed', rto: 'Returning to seller', cancelled: 'Cancelled',
+  };
+  const from = pagination && pagination.total ? (pagination.page - 1) * pagination.limit + 1 : 0;
+  const to = pagination ? Math.min(pagination.page * pagination.limit, pagination.total) : 0;
+  const firstLoad = loading && orders.length === 0;
+  const refreshing = loading && orders.length > 0;
+  const dim = `transition-opacity duration-200 ${refreshing ? 'opacity-60' : 'opacity-100'}`;
 
   return (
     <div className="space-y-6">
@@ -173,12 +146,14 @@ export function Orders() {
           <h1 className="text-2xl font-semibold text-gray-900">Orders</h1>
           <p className="text-sm text-gray-500 mt-1">Track and manage marketplace sales and fulfillment.</p>
         </div>
-        {loading && (
-          <div className="flex items-center gap-2 text-blue-600 text-sm font-medium">
-            <Loader2 className="h-4 w-4 animate-spin" />
-            Syncing...
-          </div>
-        )}
+        <div className="flex items-center gap-4">
+          <ExportButton
+            path="/orders/export"
+            fallbackName="orders.csv"
+            label={activeTab === 'all' ? 'Export orders' : 'Export this tab'}
+            params={{ status: activeTab === 'all' ? undefined : activeTab }}
+          />
+        </div>
       </div>
 
       {error && (
@@ -188,45 +163,108 @@ export function Orders() {
         </div>
       )}
 
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-          {[
-              { label: 'On this page', value: orders.length, icon: ShoppingBag, color: 'text-gray-900', bg: 'bg-gray-100' },
-              { label: 'Pending', value: orders.filter(o => o.orderStatus === 'pending').length, icon: Clock, color: 'text-amber-700', bg: 'bg-amber-100' },
-              { label: 'In Transit', value: orders.filter(o => ['shipped', 'in_transit', 'out_for_delivery'].includes(o.orderStatus)).length, icon: Truck, color: 'text-blue-700', bg: 'bg-blue-100' },
-              { label: 'Completed', value: orders.filter(o => o.orderStatus === 'delivered').length, icon: CheckCircle2, color: 'text-green-700', bg: 'bg-green-100' }
-          ].map(stat => (
-            <Card key={stat.label} className="border-gray-200 shadow-sm">
-              <CardContent className="p-4 flex items-center gap-4">
-                <div className={`h-10 w-10 ${stat.bg} ${stat.color} rounded-lg flex items-center justify-center`}>
-                  <stat.icon className="h-5 w-5" />
+      <StatTiles
+        tiles={[
+          { label: 'Total orders', value: stats?.total, hint: 'All marketplace orders', icon: StatShoppingBag, tone: 'neutral', onClick: () => handleTabChange('all'), active: activeTab === 'all' },
+          { label: 'Awaiting dispatch', value: stats?.toDispatch, hint: 'Pending or processing', icon: StatClock, tone: (stats?.toDispatch ?? 0) > 0 ? 'warning' : 'neutral', onClick: () => handleTabChange('pending'), active: activeTab === 'pending' },
+          { label: 'In transit', value: stats?.inTransit, hint: 'With the courier', icon: StatTruck, tone: 'info', onClick: () => handleTabChange('in_transit'), active: activeTab === 'in_transit' },
+          { label: 'Delivered', value: stats?.delivered, hint: 'Reached the customer', icon: StatCheckCircle2, tone: 'success', onClick: () => handleTabChange('delivered'), active: activeTab === 'delivered' },
+          { label: 'Needs attention', value: stats?.needsAttention, hint: 'Failed delivery or RTO', icon: StatTriangleAlert, tone: (stats?.needsAttention ?? 0) > 0 ? 'danger' : 'neutral', onClick: () => handleTabChange('failed_delivery'), active: activeTab === 'failed_delivery' },
+        ]}
+      />
+
+      <div className="rounded-xl border bg-card">
+        <div className="flex flex-col gap-3 p-4 border-b md:flex-row md:items-center">
+          <div className="relative flex-1">
+            <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
+            <Input placeholder="Search by order number or phone…" className="pl-9 pr-9 h-10" value={search} onChange={(e) => setSearch(e.target.value)} />
+            {search && (
+              <button type="button" onClick={() => setSearch('')} className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground" aria-label="Clear search">
+                <X className="h-4 w-4" />
+              </button>
+            )}
+          </div>
+          <Select value={activeTab} onValueChange={handleTabChange}>
+            <SelectTrigger className="h-10 md:w-[210px]" aria-label="Filter by status"><SelectValue /></SelectTrigger>
+            <SelectContent>
+              {STATUS_TABS.map((t) => <SelectItem key={t} value={t}>{FILTER_LABEL[t]}</SelectItem>)}
+            </SelectContent>
+          </Select>
+        </div>
+
+        <div className="relative">
+          <div className={`absolute inset-x-0 top-0 z-10 h-0.5 overflow-hidden transition-opacity duration-200 ${refreshing ? 'opacity-100' : 'opacity-0'}`} aria-hidden>
+            <div className="h-full w-1/3 bg-primary animate-[slide_1.1s_ease-in-out_infinite]" />
+          </div>
+          <div className="hidden md:block overflow-x-auto">
+            <table className="w-full text-sm">
+              <thead>
+                <tr className="text-left text-xs text-muted-foreground border-b">
+                  <SortHead plain label="Order" sortKey="createdAt" sort={sort} onSort={toggleSort} className="pl-5 py-2.5 pr-6 font-medium" />
+                  <SortHead plain label="Customer" sortKey="customer" sort={sort} onSort={toggleSort} className="py-2.5 pr-6 font-medium" />
+                  <SortHead plain label="Amount" sortKey="finalAmount" sort={sort} onSort={toggleSort} align="right" className="py-2.5 pr-6 font-medium w-36" />
+                  <SortHead plain label="Status" sortKey="status" sort={sort} onSort={toggleSort} className="py-2.5 pr-6 font-medium w-44" />
+                  <SortHead plain label="Payment" sortKey="paymentStatus" sort={sort} onSort={toggleSort} className="py-2.5 pr-5 font-medium w-32" />
+                </tr>
+              </thead>
+              <tbody className={dim}>
+                {firstLoad && Array.from({ length: 6 }).map((_, i) => (
+                  <tr key={i} className="border-b h-14"><td colSpan={5} className="px-5"><div className="flex items-center gap-4"><div className="flex-1 space-y-2"><Skeleton className="h-3.5 w-1/4" /><Skeleton className="h-3 w-1/6" /></div><Skeleton className="h-3.5 w-24" /><Skeleton className="h-3.5 w-16" /></div></td></tr>
+                ))}
+                {orders.map((order) => (
+                  <tr key={order._id} onClick={() => setSelectedOrder(order)} className="border-b last:border-b-0 h-14 cursor-pointer hover:bg-muted/40 transition-colors">
+                    <td className="pl-5 py-2 pr-6">
+                      <p className="font-medium font-mono text-[13px] whitespace-nowrap">{order.orderNumber}</p>
+                      <p className="text-xs text-muted-foreground">{new Date(order.createdAt).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })}</p>
+                    </td>
+                    <td className="py-2 pr-6">
+                      <p className="whitespace-nowrap">{order.userId?.name || 'Guest user'}</p>
+                      <p className="text-xs text-muted-foreground truncate max-w-[200px]">{order.userId?.email}</p>
+                    </td>
+                    <td className="py-2 pr-6 text-right">
+                      <p className="tabular-nums">₹{Number(order.finalAmount || 0).toLocaleString('en-IN')}</p>
+                      <p className="text-xs text-muted-foreground uppercase">{order.paymentMethod}</p>
+                    </td>
+                    <td className="py-2 pr-6">{dotLabel(order.orderStatus || 'pending')}</td>
+                    <td className="py-2 pr-5">{dotLabel(order.paymentStatus || 'pending', 'pay')}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+
+          <div className={`md:hidden divide-y ${dim}`}>
+            {orders.map((order) => (
+              <div key={order._id} onClick={() => setSelectedOrder(order)} className="px-4 py-3 space-y-1">
+                <div className="flex items-start justify-between gap-3">
+                  <p className="font-medium font-mono text-[13px] truncate">{order.orderNumber}</p>
+                  <span className="tabular-nums text-sm">₹{Number(order.finalAmount || 0).toLocaleString('en-IN')}</span>
                 </div>
-                <div>
-                  <p className="text-xs font-medium text-gray-500 uppercase tracking-wider">{stat.label}</p>
-                  <p className={`text-xl font-bold tracking-tight ${stat.color}`}>{stat.value}</p>
-                </div>
-              </CardContent>
-            </Card>
-          ))}
+                <p className="text-xs text-muted-foreground truncate">{order.userId?.name || 'Guest user'}</p>
+                <div className="flex items-center gap-3">{dotLabel(order.orderStatus || 'pending')}<span className="text-xs">{dotLabel(order.paymentStatus || 'pending', 'pay')}</span></div>
+              </div>
+            ))}
+          </div>
+
+          {!firstLoad && !error && orders.length === 0 && (
+            <div className="flex flex-col items-center justify-center text-center py-14 px-4">
+              <ShoppingBag className="h-9 w-9 text-muted-foreground/50 mb-3" />
+              <p className="font-medium">{debouncedSearch ? 'No orders match your search' : 'No orders here'}</p>
+              <p className="text-sm text-muted-foreground mt-1">{debouncedSearch ? 'Try an order number or a phone number.' : 'Orders with this status will appear here.'}</p>
+              {(debouncedSearch || activeTab !== 'all') && <Button variant="outline" size="sm" className="mt-4" onClick={() => { setSearch(''); setActiveTab('all'); }}>Show all orders</Button>}
+            </div>
+          )}
+        </div>
+
+        <div className="flex items-center justify-between gap-3 px-4 py-3 border-t text-sm">
+          <span className="text-muted-foreground tabular-nums min-h-5">{pagination && pagination.total > 0 ? `Showing ${from}–${to} of ${pagination.total}` : ''}</span>
+          <div className="flex items-center gap-2">
+            <Button variant="outline" size="sm" disabled={!pagination || pagination.page <= 1 || loading} onClick={() => setPage((p) => Math.max(1, p - 1))}><ChevronLeft className="h-4 w-4" />Prev</Button>
+            <span className="text-muted-foreground tabular-nums px-1">{pagination ? `${pagination.page} / ${Math.max(1, pagination.pages)}` : '– / –'}</span>
+            <Button variant="outline" size="sm" disabled={!pagination || pagination.page >= pagination.pages || loading} onClick={() => setPage((p) => p + 1)}>Next<ChevronRight className="h-4 w-4" /></Button>
+          </div>
+        </div>
       </div>
-
-      <Tabs value={activeTab} onValueChange={handleTabChange} className="space-y-6">
-        <TabsList className="bg-gray-100/50 p-1 rounded-xl border border-gray-200 flex flex-wrap w-full sm:w-fit h-auto gap-1">
-          <TabsTrigger value="all" className="flex-1 sm:px-6 rounded-lg font-semibold py-2 data-[state=active]:bg-white data-[state=active]:shadow-sm text-xs transition-all">All</TabsTrigger>
-          <TabsTrigger value="pending" className="flex-1 sm:px-6 rounded-lg font-semibold py-2 data-[state=active]:bg-white data-[state=active]:shadow-sm text-xs transition-all">Pending</TabsTrigger>
-          <TabsTrigger value="processing" className="flex-1 sm:px-6 rounded-lg font-semibold py-2 data-[state=active]:bg-white data-[state=active]:shadow-sm text-xs transition-all">Processing</TabsTrigger>
-          <TabsTrigger value="shipped" className="flex-1 sm:px-6 rounded-lg font-semibold py-2 data-[state=active]:bg-white data-[state=active]:shadow-sm text-xs transition-all">Shipped</TabsTrigger>
-          <TabsTrigger value="in_transit" className="flex-1 sm:px-6 rounded-lg font-semibold py-2 data-[state=active]:bg-white data-[state=active]:shadow-sm text-xs transition-all">In Transit</TabsTrigger>
-          <TabsTrigger value="out_for_delivery" className="flex-1 sm:px-6 rounded-lg font-semibold py-2 data-[state=active]:bg-white data-[state=active]:shadow-sm text-xs transition-all">Out for Delivery</TabsTrigger>
-          <TabsTrigger value="delivered" className="flex-1 sm:px-6 rounded-lg font-semibold py-2 data-[state=active]:bg-white data-[state=active]:shadow-sm text-xs transition-all">Delivered</TabsTrigger>
-          <TabsTrigger value="failed_delivery" className="flex-1 sm:px-6 rounded-lg font-semibold py-2 data-[state=active]:bg-white data-[state=active]:shadow-sm text-xs transition-all">Failed Delivery</TabsTrigger>
-          <TabsTrigger value="rto" className="flex-1 sm:px-6 rounded-lg font-semibold py-2 data-[state=active]:bg-white data-[state=active]:shadow-sm text-xs transition-all">RTO</TabsTrigger>
-          <TabsTrigger value="cancelled" className="flex-1 sm:px-6 rounded-lg font-semibold py-2 data-[state=active]:bg-white data-[state=active]:shadow-sm text-xs transition-all">Cancelled</TabsTrigger>
-        </TabsList>
-
-        <Card className="border-gray-200 shadow-sm overflow-hidden outline-none">
-          {orderTable}
-        </Card>
-      </Tabs>
 
       <Sheet open={!!selectedOrder} onOpenChange={(open) => !open && setSelectedOrder(null)}>
         <SheetContent className="sm:max-w-lg overflow-y-auto">
@@ -305,8 +343,15 @@ export function Orders() {
                             </span>
                             {getStatusBadge(so.status)}
                           </div>
-                          {so.courierName && (
-                            <p className="text-xs text-gray-500">{so.courierName} {so.trackingId ? `· ${so.trackingId}` : ''}</p>
+                          {(so.awb || so.courierName || so.shippedAt) && (
+                            <dl className="mt-2 grid grid-cols-[88px_1fr] gap-x-3 gap-y-1 text-xs">
+                              {so.courierName && (<><dt className="text-gray-500">Courier</dt><dd className="text-gray-900">{so.courierName}</dd></>)}
+                              {so.awb && (<><dt className="text-gray-500">AWB</dt><dd className="font-mono text-gray-900">{so.awb}</dd></>)}
+                              {so.shippedAt && (<><dt className="text-gray-500">Shipped</dt><dd className="text-gray-900">{new Date(so.shippedAt).toLocaleString('en-IN', { day: 'numeric', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit' })}</dd></>)}
+                              {so.deliveredAt && (<><dt className="text-gray-500">Delivered</dt><dd className="text-gray-900">{new Date(so.deliveredAt).toLocaleString('en-IN', { day: 'numeric', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit' })}</dd></>)}
+                              {so.pickupLocationName && (<><dt className="text-gray-500">Shipped from</dt><dd className="text-gray-900">{so.pickupLocationName}</dd></>)}
+                              {so.trackingUrl && (<><dt className="text-gray-500">Tracking</dt><dd><a href={so.trackingUrl} target="_blank" rel="noreferrer" className="text-blue-600 hover:underline">Track shipment</a></dd></>)}
+                            </dl>
                           )}
                         </div>
                       ))}

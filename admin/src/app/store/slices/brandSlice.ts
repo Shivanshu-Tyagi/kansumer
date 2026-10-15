@@ -1,11 +1,13 @@
 import { createSlice, createAsyncThunk } from '@reduxjs/toolkit';
 import { brandAPI } from '../../services/api';
 
-export type BrandVerificationStatus = 'pending' | 'under_review' | 'verified' | 'rejected';
+export type BrandVerificationStatus = 'draft' | 'pending' | 'under_review' | 'verified' | 'rejected';
 
 export interface Brand {
   _id: string;
   seller: string;
+  /** Added by the admin list: who owns the brand and how many brands they run */
+  owner?: { name?: string; businessName?: string; email?: string; brandCount: number };
   name: string;
   slug: string;
   logo?: string;
@@ -17,6 +19,8 @@ export interface Brand {
   verificationStatus: BrandVerificationStatus;
   rejectionReason?: string;
   approvedAt?: string;
+  submittedAt?: string;
+  brandType?: 'owner' | 'private_label' | 'authorised_reseller';
   isActive: boolean;
   isCurated: boolean;
   curationNote?: string;
@@ -127,15 +131,15 @@ const brandSlice = createSlice({
       })
       .addCase(updateBrandThunk.fulfilled, (state, action) => {
         const index = state.brands.findIndex((b) => b._id === action.payload._id);
-        if (index !== -1) state.brands[index] = action.payload;
+        if (index !== -1) state.brands[index] = { ...state.brands[index], ...action.payload };
       })
       .addCase(reviewBrand.fulfilled, (state, action) => {
         const index = state.brands.findIndex((b) => b._id === action.payload._id);
-        if (index !== -1) state.brands[index] = action.payload;
+        if (index !== -1) state.brands[index] = { ...state.brands[index], ...action.payload };
       })
       .addCase(setCurationThunk.fulfilled, (state, action) => {
         const index = state.brands.findIndex((b) => b._id === action.payload._id);
-        if (index !== -1) state.brands[index] = action.payload;
+        if (index !== -1) state.brands[index] = { ...state.brands[index], ...action.payload };
       })
       .addCase(setSpotlightThunk.fulfilled, (state, action) => {
         // Spotlighting one brand un-spotlights every other on the server
@@ -147,7 +151,7 @@ const brandSlice = createSlice({
           });
         }
         const index = state.brands.findIndex((b) => b._id === action.payload._id);
-        if (index !== -1) state.brands[index] = action.payload;
+        if (index !== -1) state.brands[index] = { ...state.brands[index], ...action.payload };
       });
   },
 });

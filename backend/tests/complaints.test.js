@@ -34,9 +34,7 @@ const makeOrder = async ({ status = 'pending', price = 1000 } = {}) => {
     seller: seller._id,
     items: [{ productId: product._id, productTitle: product.title, quantity: 1, price, total: price }],
     subtotal: price,
-    commissionPercent: 2,
-    commissionAmount: Math.round(price * 0.02),
-    payableAmount: Math.round(price * 0.98),
+    payableAmount: price,
     status,
   });
 
@@ -94,7 +92,7 @@ describe('complaintService.addMessage — thread visibility', () => {
     const complaint = await complaintService.create(customer._id, {
       sellerOrderId: sellerOrder._id,
       category: 'other',
-      description: 'x',
+      description: 'The item has a problem',
     });
 
     const otherSeller = await createSeller();
@@ -110,7 +108,7 @@ describe('complaintService.resolve', () => {
     const complaint = await complaintService.create(customer._id, {
       sellerOrderId: sellerOrder._id,
       category: 'other',
-      description: 'x',
+      description: 'The item has a problem',
     });
 
     const resolved = await complaintService.resolve(complaint._id, asSeller(seller), 'Refund issued via return flow');
@@ -124,7 +122,7 @@ describe('complaintService.resolve', () => {
     const complaint = await complaintService.create(customer._id, {
       sellerOrderId: sellerOrder._id,
       category: 'other',
-      description: 'x',
+      description: 'The item has a problem',
     });
 
     const admin = await createAdmin();
@@ -189,7 +187,7 @@ describe('complaintService — unauthorized access', () => {
     const complaint = await complaintService.create(customer._id, {
       sellerOrderId: sellerOrder._id,
       category: 'other',
-      description: 'x',
+      description: 'The item has a problem',
     });
 
     const otherCustomer = await createCustomer();
@@ -210,7 +208,7 @@ describe('complaintService — isOverdue', () => {
     const complaint = await complaintService.create(customer._id, {
       sellerOrderId: sellerOrder._id,
       category: 'other',
-      description: 'x',
+      description: 'The item has a problem',
     });
     expect(complaint.isOverdue).toBe(false);
 
@@ -227,10 +225,79 @@ describe('complaintService — isOverdue', () => {
     const complaint = await complaintService.create(customer._id, {
       sellerOrderId: sellerOrder._id,
       category: 'other',
-      description: 'x',
+      description: 'The item has a problem',
     });
     await Complaint.collection.updateOne({ _id: complaint._id }, { $set: { createdAt: new Date(Date.now() - 72 * 60 * 60 * 1000) } });
     const resolved = await complaintService.resolve(complaint._id, asSeller(seller), 'Done');
     expect(resolved.isOverdue).toBe(false);
+  });
+});
+
+describe('complaintService — filing rules', () => {
+  const file = (customer, sellerOrder, over = {}) =>
+    complaintService.create(customer._id, { sellerOrderId: sellerOrder._id, category: 'other', description: 'The item has a problem', ...over });
+
+  it('rejects a too-short description and an unknown category', async () => {
+    const { customer, sellerOrder } = await makeOrder();
+    await expect(file(customer, sellerOrder, { description: 'bad' })).rejects.toMatchObject({ statusCode: 400 });
+    await expect(file(customer, sellerOrder, { category: 'nonsense' })).rejects.toMatchObject({ statusCode: 400 });
+  });
+
+  it('allows only one live complaint per seller order, but a new one after it is resolved', async () => {
+    const { customer, seller, sellerOrder } = await makeOrder();
+    const first = await file(customer, sellerOrder);
+    await expect(file(customer, sellerOrder)).rejects.toMatchObject({ statusCode: 409 });
+    await complaintService.resolve(first._id, asSeller(seller), 'Replacement sent');
+    await expect(file(customer, sellerOrder)).resolves.toMatchObject({ status: 'open' });
+  });
+});
+
+describe('complaintService — life after resolution', () => {
+  const setup = async () => {
+    const { customer, seller, sellerOrder } = await makeOrder();
+    const c = await complaintService.create(customer._id, { sellerOrderId: sellerOrder._id, category: 'other', description: 'The item has a problem' });
+    return { customer, seller, id: c._id };
+  };
+
+  it('stops a double resolve and any reply into a resolved thread', async () => {
+    const { customer, seller, id } = await setup();
+    await complaintService.resolve(id, asSeller(seller), 'Fixed');
+    await expect(complaintService.resolve(id, asSeller(seller), 'Fixed again')).rejects.toMatchObject({ statusCode: 409 });
+    await expect(complaintService.addMessage(id, asCustomer(customer), 'hello?')).rejects.toMatchObject({ statusCode: 409 });
+  });
+
+  it('records when the seller first replied', async () => {
+    const { customer, seller, id } = await setup();
+    await complaintService.addMessage(id, asCustomer(customer), 'Any news?');
+    expect((await Complaint.findById(id)).firstResponseAt).toBeUndefined();
+    await complaintService.addMessage(id, asSeller(seller), 'Looking into it');
+    expect((await Complaint.findById(id)).firstResponseAt).toBeInstanceOf(Date);
+  });
+
+  it('lets only the customer reopen a resolved complaint, with a reason, and restarts the overdue clock', async () => {
+    const { customer, seller, id } = await setup();
+    await expect(complaintService.reopen(id, asCustomer(customer), 'still broken')).rejects.toMatchObject({ statusCode: 409 }); // not resolved yet
+    await complaintService.resolve(id, asSeller(seller), 'Fixed');
+    await Complaint.updateOne({ _id: id }, { createdAt: new Date(Date.now() - 30 * 24 * 3600 * 1000) });
+    await expect(complaintService.reopen(id, asSeller(seller), 'still broken')).rejects.toMatchObject({ statusCode: 404 });
+    await expect(complaintService.reopen(id, asCustomer(customer), 'no')).rejects.toMatchObject({ statusCode: 400 });
+    const reopened = await complaintService.reopen(id, asCustomer(customer), 'It is still broken');
+    expect(reopened).toMatchObject({ status: 'open', reopenCount: 1, isOverdue: false });
+    expect(reopened.messages.at(-1).message).toBe('Reopened: It is still broken');
+  });
+
+  it('limits reopening by count and by time', async () => {
+    const { customer, seller, id } = await setup();
+    for (let i = 0; i < 2; i++) {
+      await complaintService.resolve(id, asSeller(seller), 'Fixed');
+      await complaintService.reopen(id, asCustomer(customer), 'Not fixed really');
+    }
+    await complaintService.resolve(id, asSeller(seller), 'Fixed');
+    await expect(complaintService.reopen(id, asCustomer(customer), 'Not fixed again')).rejects.toMatchObject({ statusCode: 409 });
+
+    const second = await setup();
+    await complaintService.resolve(second.id, asSeller(second.seller), 'Fixed');
+    await Complaint.updateOne({ _id: second.id }, { resolvedAt: new Date(Date.now() - 8 * 24 * 3600 * 1000) });
+    await expect(complaintService.reopen(second.id, asCustomer(second.customer), 'Not fixed')).rejects.toMatchObject({ statusCode: 409 });
   });
 });

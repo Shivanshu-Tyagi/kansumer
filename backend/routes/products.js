@@ -30,13 +30,16 @@ const upload = multer({
 const catalogueManagers = [authenticate, authorize('admin', 'superadmin', 'seller'), requireApprovedSeller];
 
 router.get('/', optionalAuth, productController.getProducts);
+router.get('/export', authenticate, authorize('admin', 'superadmin', 'seller'), productController.exportProducts);
+router.get('/export/inventory', authenticate, authorize('admin', 'superadmin', 'seller'), productController.exportInventory);
+router.get('/moderation-counts', authenticate, authorize('admin', 'superadmin', 'seller'), productController.getModerationCounts);
 router.get('/facets', productController.getFacets);
 router.get('/categories', productController.getCategories);
 router.get('/brands', productController.getBrands);
 router.get('/featured', productController.getFeaturedProducts);
 router.get('/new-arrivals', productController.getNewArrivals);
-router.get('/slug/:slug', productController.getProductBySlug);
-router.get('/:id', productController.getProductById);
+router.get('/slug/:slug', optionalAuth, productController.getProductBySlug);
+router.get('/:id', optionalAuth, productController.getProductById);
 router.get('/:id/reviews', optionalAuth, reviewController.getForProduct);
 router.post('/:id/reviews', authenticate, reviewController.createForProduct);
 

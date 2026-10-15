@@ -1,81 +1,61 @@
 import { useEffect, useState } from 'react';
 import { useSelector, useDispatch } from 'react-redux';
-import { RootState, AppDispatch } from '../store';
-import {
-  fetchAllComplaints,
-  addComplaintMessage,
-  escalateComplaint,
-  resolveComplaint,
-  Complaint,
-} from '../store/slices/complaintsSlice';
-import { MessageSquare, AlertTriangle, ArrowUpCircle, CheckCircle2, Send, Loader2 } from 'lucide-react';
-import { Button } from '../components/ui/button';
-import { Textarea } from '../components/ui/textarea';
-import { Label } from '../components/ui/label';
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from '../components/ui/table';
-import { Badge } from '../components/ui/badge';
-import { Tabs, TabsList, TabsTrigger } from '../components/ui/tabs';
-import { Card, CardContent, CardHeader, CardTitle } from '../components/ui/card';
-import {
-  Dialog,
-  DialogContent,
-  DialogHeader,
-  DialogTitle,
-  DialogFooter,
-} from '../components/ui/dialog';
 import { toast } from 'sonner';
-
-const STATUS_TABS = [
-  { value: 'all', label: 'All' },
-  { value: 'open', label: 'Open' },
-  { value: 'escalated', label: 'Escalated' },
-  { value: 'resolved', label: 'Resolved' },
-];
-
-const STATUS_BADGE: Record<string, string> = {
-  open: 'bg-amber-100 text-amber-700',
-  escalated: 'bg-red-100 text-red-700',
-  resolved: 'bg-green-100 text-green-700',
-};
+import { AlarmClock, ArrowUpCircle, CheckCircle2, MessageCircle, MessageSquare, Search, X } from 'lucide-react';
+import { RootState, AppDispatch } from '../store';
+import { fetchAllComplaints, addComplaintMessage, escalateComplaint, resolveComplaint, Complaint } from '../store/slices/complaintsSlice';
+import { Button } from '../components/ui/button';
+import { Input } from '../components/ui/input';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../components/ui/select';
+import { ComplaintPanel } from '../components/ComplaintPanel';
+import { StatTiles } from '../components/StatTiles';
+import { DotLabel } from '../components/DotLabel';
+import { SimpleDataList, ListColumn } from '../components/SimpleDataList';
+import { useScreenStats } from '../hooks/useScreenStats';
 
 const CATEGORY_LABEL: Record<string, string> = {
-  product_quality: 'Product Quality',
-  delivery_delay: 'Delivery Delay',
-  wrong_item: 'Wrong Item',
+  product_quality: 'Product quality',
+  delivery_delay: 'Delivery delay',
+  wrong_item: 'Wrong item',
   seller_unresponsive: 'Unresponsive',
   other: 'Other',
 };
 
+type Filter = 'all' | 'open' | 'overdue' | 'escalated' | 'resolved';
+const FILTERS: Record<Filter, { label: string; match: (c: Complaint) => boolean }> = {
+  all: { label: 'All complaints', match: () => true },
+  open: { label: 'Open', match: (c) => c.status === 'open' },
+  overdue: { label: 'Overdue', match: (c) => !!c.isOverdue },
+  escalated: { label: 'Escalated', match: (c) => c.status === 'escalated' },
+  resolved: { label: 'Resolved', match: (c) => c.status === 'resolved' },
+};
+const EMPTY: Record<Filter, string> = {
+  all: 'No complaints yet.', open: 'No open complaints.', overdue: 'Nothing is overdue.', escalated: 'Nothing is escalated.', resolved: 'No resolved complaints yet.',
+};
+// Escalated = needs an admin → the only warm colour besides open
+const STATUS: Record<string, { label: string; dot: string; text?: string }> = {
+  open: { label: 'Open', dot: 'bg-amber-500' },
+  escalated: { label: 'Escalated', dot: 'bg-rose-500', text: 'text-rose-700' },
+  resolved: { label: 'Resolved', dot: 'bg-emerald-500' },
+};
+const STATUS_RANK: Record<string, number> = { escalated: 0, open: 1, resolved: 2 };
+const day = (iso?: string) => (iso ? new Date(iso).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' }) : '');
+const LIMIT = 200;
+
 export function Complaints() {
   const dispatch = useDispatch<AppDispatch>();
   const { items: complaints, loading } = useSelector((state: RootState) => state.adminComplaints);
-  const [tab, setTab] = useState('all');
+  const stats = useScreenStats<{ total: number; open: number; escalated: number; overdue: number; resolved: number }>('admin', 'complaints', complaints);
+  const [filter, setFilter] = useState<Filter>('all');
+  const [search, setSearch] = useState('');
   const [activeId, setActiveId] = useState<string | null>(null);
-  const [reply, setReply] = useState('');
-  const [resolution, setResolution] = useState('');
 
+  // Everything once (up to LIMIT) — the API pages at 20 by default, which silently hid the rest
   useEffect(() => {
-    dispatch(fetchAllComplaints(tab === 'all' ? {} : { status: tab }));
-  }, [dispatch, tab]);
+    dispatch(fetchAllComplaints({ limit: LIMIT }));
+  }, [dispatch]);
 
   const active = complaints.find((c) => c._id === activeId) || null;
-
-  const handleSendReply = async () => {
-    if (!activeId || !reply.trim()) return;
-    try {
-      await dispatch(addComplaintMessage({ id: activeId, message: reply })).unwrap();
-      setReply('');
-    } catch (error: any) {
-      toast.error(error || 'Failed to send message');
-    }
-  };
 
   const handleEscalate = async (id: string) => {
     try {
@@ -86,198 +66,140 @@ export function Complaints() {
     }
   };
 
-  const handleResolve = async () => {
-    if (!activeId) return;
+  const sendReply = async (message: string) => {
     try {
-      await dispatch(resolveComplaint({ id: activeId, resolution })).unwrap();
+      await dispatch(addComplaintMessage({ id: activeId!, message })).unwrap();
+    } catch (error: any) {
+      toast.error(error || 'Failed to send message');
+      throw error;
+    }
+  };
+
+  const resolveActive = async (resolution: string) => {
+    try {
+      await dispatch(resolveComplaint({ id: activeId!, resolution })).unwrap();
       toast.success('Complaint resolved');
-      setActiveId(null);
-      setResolution('');
     } catch (error: any) {
       toast.error(error || 'Failed to resolve complaint');
     }
   };
 
+  const openComplaint = (c: Complaint) => setActiveId(c._id);
+  const term = search.trim().toLowerCase();
+  const rows = complaints.filter(
+    (c) => FILTERS[filter].match(c) && (!term || [c.order?.orderNumber, c.customer?.name, c.seller?.businessName, c.seller?.name, CATEGORY_LABEL[c.category]].some((v) => String(v || '').toLowerCase().includes(term)))
+  );
+  const tile = (key: Filter) => ({ onClick: () => setFilter(filter === key ? 'all' : key), active: filter === key });
+
+  const columns: ListColumn<Complaint>[] = [
+    {
+      key: 'order',
+      label: 'Complaint',
+      sortValue: (c) => new Date(c.createdAt).getTime(),
+      firstDir: 'desc',
+      render: (c) => (
+        <div>
+          <p className="font-medium font-mono text-[13px] whitespace-nowrap">{c.order?.orderNumber}</p>
+          <p className="text-xs text-muted-foreground whitespace-nowrap">
+            {day(c.createdAt)}
+            {c.isOverdue && <span className="text-rose-600 font-medium"> · overdue</span>}
+          </p>
+        </div>
+      ),
+    },
+    { key: 'customer', label: 'Customer', sortValue: (c) => String(c.customer?.name || '').toLowerCase(), render: (c) => <span className="text-muted-foreground whitespace-nowrap">{c.customer?.name}</span> },
+    { key: 'seller', label: 'Seller', sortValue: (c) => String(c.seller?.businessName || c.seller?.name || '').toLowerCase(), render: (c) => <span className="text-muted-foreground whitespace-nowrap">{c.seller?.businessName || c.seller?.name}</span> },
+    { key: 'category', label: 'Issue', sortValue: (c) => CATEGORY_LABEL[c.category] || c.category, render: (c) => CATEGORY_LABEL[c.category] || c.category },
+    { key: 'status', label: 'Status', className: 'w-40', sortValue: (c) => STATUS_RANK[c.status] ?? 9, render: (c) => <DotLabel {...(STATUS[c.status] || { label: c.status, dot: 'bg-slate-400' })} /> },
+    {
+      key: 'actions',
+      label: '',
+      className: 'w-52',
+      render: (c) => (
+        <div className="flex items-center justify-end gap-2">
+          {c.status === 'open' && (
+            <Button size="sm" variant="ghost" className="text-rose-600 hover:text-rose-700 hover:bg-rose-50" onClick={(e) => { e.stopPropagation(); handleEscalate(c._id); }}>
+              <ArrowUpCircle className="h-4 w-4 mr-1" />Escalate
+            </Button>
+          )}
+          <Button size="sm" variant={c.status === 'resolved' ? 'outline' : 'default'} onClick={(e) => { e.stopPropagation(); openComplaint(c); }}>
+            {c.status === 'resolved' ? 'View' : 'Open'}
+          </Button>
+        </div>
+      ),
+    },
+  ];
+
   return (
     <div className="space-y-6">
       <div>
-        <h1 className="text-2xl font-semibold text-gray-900">Complaints</h1>
-        <p className="text-sm text-gray-500 mt-1">
-          Sellers handle their own complaints first — step in here once one is overdue or escalated.
-        </p>
+        <h1 className="text-2xl font-semibold tracking-tight">Complaints</h1>
+        <p className="text-sm text-muted-foreground mt-1">Sellers handle their own complaints first. Step in once one is overdue or escalated.</p>
       </div>
 
-      <Tabs value={tab} onValueChange={setTab}>
-        <TabsList>
-          {STATUS_TABS.map((t) => (
-            <TabsTrigger key={t.value} value={t.value}>{t.label}</TabsTrigger>
-          ))}
-        </TabsList>
-      </Tabs>
+      <StatTiles
+        tiles={[
+          { label: 'Open', value: stats?.open, hint: 'With the seller', icon: MessageCircle, tone: (stats?.open ?? 0) > 0 ? 'warning' : 'neutral', ...tile('open') },
+          { label: 'Overdue', value: stats?.overdue, hint: 'Seller missed the window', icon: AlarmClock, tone: (stats?.overdue ?? 0) > 0 ? 'danger' : 'neutral', ...tile('overdue') },
+          { label: 'Escalated', value: stats?.escalated, hint: 'Needs the platform', icon: ArrowUpCircle, tone: (stats?.escalated ?? 0) > 0 ? 'info' : 'neutral', ...tile('escalated') },
+          { label: 'Resolved', value: stats?.resolved, hint: stats ? `of ${stats.total} complaints` : undefined, icon: CheckCircle2, tone: 'success', ...tile('resolved') },
+        ]}
+      />
 
-      <Card className="border-gray-200 shadow-sm overflow-hidden">
-        <CardHeader className="border-b border-gray-100 bg-gray-50/30">
-          <div className="flex items-center justify-between">
-            <CardTitle className="text-base font-semibold flex items-center gap-2">
-              <MessageSquare className="h-4 w-4 text-blue-600" />
-              Complaints
-            </CardTitle>
-            {loading && (
-              <div className="flex items-center gap-2 text-blue-600 text-sm font-medium">
-                <Loader2 className="h-4 w-4 animate-spin" /> Loading...
-              </div>
+      <div className="rounded-xl border bg-card">
+        <div className="flex flex-col gap-3 p-4 border-b md:flex-row md:items-center">
+          <div className="relative flex-1">
+            <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
+            <Input placeholder="Search by order, customer, seller or issue…" className="pl-9 pr-9 h-10" value={search} onChange={(e) => setSearch(e.target.value)} />
+            {search && (
+              <button type="button" onClick={() => setSearch('')} className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground" aria-label="Clear search"><X className="h-4 w-4" /></button>
             )}
           </div>
-        </CardHeader>
-        <CardContent className="p-0">
-          <div className="overflow-x-auto">
-            <Table>
-              <TableHeader>
-                <TableRow className="bg-gray-50/50 hover:bg-gray-50/50 border-gray-100">
-                  <TableHead className="font-semibold py-4">Order</TableHead>
-                  <TableHead className="font-semibold">Customer</TableHead>
-                  <TableHead className="font-semibold">Seller</TableHead>
-                  <TableHead className="font-semibold">Category</TableHead>
-                  <TableHead className="font-semibold">Status</TableHead>
-                  <TableHead className="font-semibold text-right">Action</TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {complaints.map((c) => (
-                  <TableRow key={c._id} className="hover:bg-gray-50/50 border-gray-100">
-                    <TableCell className="text-sm font-medium text-gray-900">{c.order?.orderNumber}</TableCell>
-                    <TableCell>
-                      <p className="text-sm font-medium text-gray-900">{c.customer?.name}</p>
-                      <p className="text-xs text-gray-500">{c.customer?.email}</p>
-                    </TableCell>
-                    <TableCell className="text-sm text-gray-600">{c.seller?.businessName || c.seller?.name}</TableCell>
-                    <TableCell className="text-sm text-gray-600">{CATEGORY_LABEL[c.category] || c.category}</TableCell>
-                    <TableCell>
-                      <div className="flex items-center gap-1.5">
-                        <Badge className={`${STATUS_BADGE[c.status]} border-0 rounded-full px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider`}>
-                          {c.status}
-                        </Badge>
-                        {c.isOverdue && (
-                          <span title="Past the response SLA">
-                            <AlertTriangle className="h-4 w-4 text-red-500" />
-                          </span>
-                        )}
-                      </div>
-                    </TableCell>
-                    <TableCell className="text-right">
-                      <div className="flex justify-end gap-2">
-                        {c.status === 'open' && (
-                          <Button
-                            size="sm"
-                            variant="outline"
-                            onClick={() => handleEscalate(c._id)}
-                            className="h-8 gap-1.5 text-red-600 border-red-200 hover:bg-red-50"
-                          >
-                            <ArrowUpCircle className="h-3.5 w-3.5" /> Escalate
-                          </Button>
-                        )}
-                        <Button
-                          size="sm"
-                          variant="outline"
-                          onClick={() => { setActiveId(c._id); setResolution(c.resolution || ''); }}
-                          className="h-8 gap-1.5"
-                        >
-                          <MessageSquare className="h-3.5 w-3.5" /> {c.status === 'resolved' ? 'View' : 'Open'}
-                        </Button>
-                      </div>
-                    </TableCell>
-                  </TableRow>
-                ))}
-                {complaints.length === 0 && !loading && (
-                  <TableRow>
-                    <TableCell colSpan={6} className="py-12 text-center">
-                      <MessageSquare className="h-8 w-8 text-gray-300 mx-auto mb-3" />
-                      <p className="text-gray-500 font-medium">No complaints in this view</p>
-                    </TableCell>
-                  </TableRow>
-                )}
-              </TableBody>
-            </Table>
-          </div>
-        </CardContent>
-      </Card>
+          <Select value={filter} onValueChange={(v) => setFilter(v as Filter)}>
+            <SelectTrigger className="h-10 md:w-[210px]" aria-label="Filter by status"><SelectValue /></SelectTrigger>
+            <SelectContent>
+              {(Object.keys(FILTERS) as Filter[]).map((k) => <SelectItem key={k} value={k}>{FILTERS[k].label}</SelectItem>)}
+            </SelectContent>
+          </Select>
+        </div>
 
-      <Dialog open={!!activeId} onOpenChange={(open) => !open && setActiveId(null)}>
-        <DialogContent className="sm:max-w-[500px]">
-          <DialogHeader>
-            <DialogTitle>{active?.order?.orderNumber} — {CATEGORY_LABEL[active?.category || 'other']}</DialogTitle>
-          </DialogHeader>
-          {active && (
-            <div className="space-y-4">
-              <div className="text-sm bg-gray-50 rounded-lg p-3 border border-gray-100">
-                <p className="font-medium text-gray-900">
-                  {active.customer?.name} <span className="text-gray-400 font-normal">vs</span> {active.seller?.businessName || active.seller?.name}
-                </p>
-                <p className="text-gray-600 mt-1">{active.description}</p>
+        <SimpleDataList
+          rows={rows}
+          columns={columns}
+          rowKey={(c) => c._id}
+          loading={loading}
+          onRowClick={openComplaint}
+          mobileCard={(c) => (
+            <div className="flex items-center gap-3 px-4 py-3">
+              <div className="min-w-0 flex-1">
+                <p className="font-medium font-mono text-[13px] truncate">{c.order?.orderNumber}</p>
+                <p className="text-xs text-muted-foreground truncate">{c.customer?.name} · {CATEGORY_LABEL[c.category] || c.category}</p>
+                <div className="mt-1"><DotLabel {...(STATUS[c.status] || { label: c.status, dot: 'bg-slate-400' })} className="text-xs" /></div>
               </div>
-
-              <div className="max-h-64 overflow-y-auto space-y-2 pr-1">
-                {active.messages.map((m) => (
-                  <div
-                    key={m._id}
-                    className={`text-sm rounded-lg p-2.5 max-w-[85%] ${
-                      m.authorType === 'admin' ? 'bg-purple-50 ml-auto text-purple-900' : 'bg-gray-100 text-gray-800'
-                    }`}
-                  >
-                    <p className="text-[10px] font-bold uppercase tracking-wider opacity-60 mb-0.5">{m.authorType}</p>
-                    <p>{m.message}</p>
-                  </div>
-                ))}
-                {active.messages.length === 0 && (
-                  <p className="text-sm text-gray-400 text-center py-4">No messages yet</p>
-                )}
-              </div>
-
-              {active.status !== 'resolved' && (
-                <>
-                  <div className="flex gap-2">
-                    <Textarea
-                      value={reply}
-                      onChange={(e) => setReply(e.target.value)}
-                      placeholder="Type a reply..."
-                      className="min-h-[60px]"
-                    />
-                    <Button type="button" size="icon" onClick={handleSendReply} className="shrink-0 self-end">
-                      <Send className="h-4 w-4" />
-                    </Button>
-                  </div>
-
-                  <div className="space-y-2 pt-2 border-t border-gray-100">
-                    <Label htmlFor="resolution">Resolution note</Label>
-                    <Textarea
-                      id="resolution"
-                      value={resolution}
-                      onChange={(e) => setResolution(e.target.value)}
-                      placeholder="e.g. Approved a full refund via the return flow"
-                      className="min-h-[60px]"
-                    />
-                  </div>
-                </>
-              )}
-
-              {active.status === 'resolved' && active.resolution && (
-                <div className="text-sm bg-green-50 rounded-lg p-3 border border-green-100">
-                  <p className="text-[10px] font-bold uppercase tracking-wider text-green-700 mb-0.5">Resolution</p>
-                  <p className="text-green-900">{active.resolution}</p>
-                </div>
-              )}
+              <Button size="sm" variant={c.status === 'resolved' ? 'outline' : 'default'} onClick={(e) => { e.stopPropagation(); openComplaint(c); }}>{c.status === 'resolved' ? 'View' : 'Open'}</Button>
             </div>
           )}
-          <DialogFooter className="pt-2 gap-2 sm:gap-0">
-            <Button type="button" variant="ghost" onClick={() => setActiveId(null)}>Close</Button>
-            {active?.status !== 'resolved' && (
-              <Button type="button" onClick={handleResolve} className="gap-1.5 bg-green-600 hover:bg-green-700">
-                <CheckCircle2 className="h-4 w-4" /> Mark Resolved
-              </Button>
-            )}
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+          empty={
+            <div className="flex flex-col items-center justify-center text-center py-14 px-4">
+              <MessageSquare className="h-9 w-9 text-muted-foreground/50 mb-3" />
+              <p className="font-medium">{term ? 'No complaints match your search' : EMPTY[filter]}</p>
+              {(term || filter !== 'all') && <Button variant="outline" size="sm" className="mt-4" onClick={() => { setSearch(''); setFilter('all'); }}>Show all complaints</Button>}
+            </div>
+          }
+        />
+        {complaints.length >= LIMIT && <p className="px-4 py-3 border-t text-xs text-muted-foreground">Showing the latest {LIMIT} complaints.</p>}
+      </div>
+
+      <ComplaintPanel
+        complaint={active}
+        viewer="admin"
+        categoryLabel={CATEGORY_LABEL}
+        onClose={() => setActiveId(null)}
+        onSend={sendReply}
+        onResolve={resolveActive}
+        onEscalate={() => handleEscalate(activeId!)}
+        quickReplies={['We’ve contacted the seller about this.','Could you share a photo of the item?']}
+      />
     </div>
   );
 }

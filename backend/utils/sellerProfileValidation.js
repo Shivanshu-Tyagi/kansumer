@@ -135,6 +135,10 @@ const agreementSchema = Joi.object({
     workingDays: Joi.array()
       .items(Joi.string().valid("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"))
       .max(7),
+    freeDelivery: Joi.object({
+      enabled: Joi.boolean(),
+      minOrderAmount: Joi.number().min(0).max(1000000),
+    }),
     returnPolicy: text(2000),
     supportEmail: email,
     supportPhone: mobile,

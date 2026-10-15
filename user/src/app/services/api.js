@@ -185,6 +185,7 @@ export const cartAPI = {
   update: (itemId, quantity) => api.put(`/cart/${itemId}`, { quantity }),
   remove: (itemId) => api.delete(`/cart/${itemId}`),
   clear: () => api.delete('/cart'),
+  shipping: () => api.get('/cart/shipping'),
 };
 
 // Orders API
@@ -214,6 +215,7 @@ export const complaintsAPI = {
   getAll: () => api.get('/complaints'),
   getById: (id) => api.get(`/complaints/${id}`),
   addMessage: (id, message) => api.post(`/complaints/${id}/messages`, { message }),
+  reopen: (id, reason) => api.post(`/complaints/${id}/reopen`, { reason }),
 };
 
 // Reviews API

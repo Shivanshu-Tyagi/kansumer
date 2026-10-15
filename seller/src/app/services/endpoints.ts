@@ -82,6 +82,7 @@ export const performanceAPI = {
 
 // Product API
 export const productAPI = {
+  moderationCounts: () => api.get('/products/moderation-counts'),
   bulkUpload: (file: File) => {
     const formData = new FormData();
     formData.append('file', file);
@@ -135,12 +136,12 @@ export const productAPI = {
 // never the shared parent Order a multi-vendor checkout can span (see backend
 // models/SellerOrder.js).
 export const orderAPI = {
-  getAll: async () => {
+  getAll: async (params?: any) => {
     if (USE_MOCK_DATA) {
       await delay(500);
       return { data: mockOrders };
     }
-    return api.get('/seller-orders');
+    return api.get('/seller-orders', { params });
   },
   getById: async (id: string) => {
     if (USE_MOCK_DATA) {
@@ -188,6 +189,15 @@ export const complaintsAPI = {
   resolve: async (id: string, resolution?: string) => api.patch(`/seller/complaints/${id}/resolve`, { resolution }),
 };
 
+// Support tickets — this seller asking the platform for help (always scoped to the caller's own tickets)
+export const ticketsAPI = {
+  list: async () => api.get('/seller/tickets'),
+  create: async (data: { category: string; subject: string; description: string; priority?: string; relatedOrderId?: string; relatedProductId?: string }) => api.post('/seller/tickets', data),
+  addMessage: async (id: string, message: string) => api.post(`/seller/tickets/${id}/messages`, { message }),
+  close: async (id: string) => api.patch(`/seller/tickets/${id}/close`),
+  reopen: async (id: string, reason: string) => api.post(`/seller/tickets/${id}/reopen`, { reason }),
+};
+
 // Review API — reviews left on this seller's own products only (admin
 // moderates via the platform-wide /reviews endpoint, which a seller JWT
 // cannot call)
@@ -208,8 +218,23 @@ export const settlementAPI = {
 
 // Brand profile API — separate from onboarding/KYC, its own verification gate
 export const brandAPI = {
-  getMine: async () => api.get('/seller/brand'),
-  saveMine: async (data: import('../types/brand').BrandInput) => api.put('/seller/brand', data),
+  list: async () => api.get('/seller/brands'),
+  create: async (data: import('../types/brand').BrandInput) => api.post('/seller/brands', data),
+  update: async (id: string, data: import('../types/brand').BrandInput) => api.put(`/seller/brands/${id}`, data),
+  remove: async (id: string) => api.delete(`/seller/brands/${id}`),
+  submit: async (id: string) => api.post(`/seller/brands/${id}/submit`),
+  uploadLogo: async (id: string, file: File) => {
+    const form = new FormData();
+    form.append('image', file);
+    return api.post(`/seller/brands/${id}/logo`, form, { headers: { 'Content-Type': 'multipart/form-data' } });
+  },
+  uploadDocument: async (id: string, type: string, file: File) => {
+    const form = new FormData();
+    form.append('type', type);
+    form.append('document', file);
+    return api.post(`/seller/brands/${id}/documents`, form, { headers: { 'Content-Type': 'multipart/form-data' } });
+  },
+  deleteDocument: async (id: string, type: string, file?: string) => api.delete(`/seller/brands/${id}/documents/${type}`, { params: file ? { file } : undefined }),
 };
 
 // Seller onboarding / KYC profile API

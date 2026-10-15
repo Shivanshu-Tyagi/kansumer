@@ -23,6 +23,7 @@ import { MarketplaceSettings } from './pages/MarketplaceSettings';
 import { Settlements } from './pages/Settlements';
 import { Returns } from './pages/Returns';
 import { Complaints } from './pages/Complaints';
+import { Tickets } from './pages/Tickets';
 
 export const router = createBrowserRouter([
   {
@@ -55,6 +56,7 @@ export const router = createBrowserRouter([
       { path: 'settlements', Component: Settlements },
       { path: 'returns', Component: Returns },
       { path: 'complaints', Component: Complaints },
+      { path: 'tickets', Component: Tickets },
     ],
   },
 ]);

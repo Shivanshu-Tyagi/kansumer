@@ -1,3 +1,41 @@
 @import './fonts.css';
 @import './tailwind.css';
 @import './theme.css';
+
+/* Indeterminate top-of-table progress bar (product lists) */
+@keyframes slide {
+  0% { transform: translateX(-100%); }
+  100% { transform: translateX(300%); }
+}
+
+.no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+.no-scrollbar::-webkit-scrollbar { display: none; }
+
+/*
+ * Skeleton shimmer: a soft neutral block with a pale highlight sweeping
+ * across it. Deliberately tinted from each app's own surfaces and never from
+ * --accent (brand colour), which made loading states look like dark, loud
+ * slabs. Reduced-motion users get the static block.
+ */
+:root {
+  --skeleton-base: #e8eaee;
+  --skeleton-highlight: #f6f7f9;
+}
+.dark {
+  --skeleton-base: oklch(0.26 0 0);
+  --skeleton-highlight: oklch(0.32 0 0);
+}
+.skeleton {
+  background-color: var(--skeleton-base);
+  background-image: linear-gradient(100deg, transparent 30%, var(--skeleton-highlight) 50%, transparent 70%);
+  background-size: 200% 100%;
+  background-repeat: no-repeat;
+  animation: skeleton-shimmer 1.7s ease-in-out infinite;
+}
+@keyframes skeleton-shimmer {
+  0% { background-position: 140% 0; }
+  100% { background-position: -40% 0; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .skeleton { animation: none; }
+}

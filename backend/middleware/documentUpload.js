@@ -55,10 +55,11 @@ const storeDocument = async (req, res, next) => {
   if (!req.user) {
     return res.status(401).json({ success: false, message: "Not authorized" });
   }
-  if (!DOCUMENT_TYPES.includes(req.body.type)) {
+  const allowed = req.allowedDocumentTypes || DOCUMENT_TYPES;
+  if (!allowed.includes(req.body.type)) {
     return res.status(400).json({
       success: false,
-      message: `Invalid document type. Allowed: ${DOCUMENT_TYPES.join(", ")}`,
+      message: `Invalid document type. Allowed: ${allowed.join(", ")}`,
     });
   }
 

@@ -25,7 +25,10 @@ import {
   Award,
   Wallet,
   MapPin,
+  LifeBuoy,
+  CreditCard,
 } from 'lucide-react';
+import { useScreenStats } from '../hooks/useScreenStats';
 import { Button } from '../components/ui/button';
 
 interface NavItem {
@@ -69,13 +72,20 @@ const NAV_GROUPS: NavGroup[] = [
     items: [
       { path: '/complaints', label: 'Complaints', icon: MessageSquare },
       { path: '/reviews', label: 'Reviews', icon: Star },
+      { path: '/support', label: 'Support', icon: LifeBuoy },
     ],
   },
-  { label: 'Finance', items: [{ path: '/settlement', label: 'Settlement', icon: Wallet }] },
+  {
+    label: 'Finance',
+    items: [
+      { path: '/settlement', label: 'Settlement', icon: Wallet },
+      { path: '/bank-details', label: 'Bank Details', icon: CreditCard },
+    ],
+  },
   {
     label: 'Account',
     items: [
-      { path: '/brand', label: 'Brand Profile', icon: Award },
+      { path: '/brand', label: 'Brands', icon: Award },
       { path: '/onboarding', label: 'Onboarding', icon: ClipboardCheck },
       { path: '/settings', label: 'Settings', icon: Settings },
     ],
@@ -88,9 +98,11 @@ export function DashboardLayout() {
   const dispatch = useDispatch<AppDispatch>();
   const { user } = useSelector((state: RootState) => state.auth);
   const { progress, profile, loaded: onboardingLoaded } = useSelector((state: RootState) => state.onboarding);
-  const { brand, loaded: brandLoaded } = useSelector((state: RootState) => state.sellerBrand);
+  const { brands, loaded: brandLoaded } = useSelector((state: RootState) => state.sellerBrand);
   const { stats } = useSelector((state: RootState) => state.dashboard);
   const [sidebarOpen, setSidebarOpen] = React.useState(false);
+  // Tickets waiting on this seller's reply: an ambient signal like the Complaints badge
+  const ticketStats = useScreenStats<{ awaitingSeller: number }>('seller', 'tickets', location.pathname);
 
   // Load onboarding + brand + dashboard stats once so the sidebar badges /
   // dashboard banner have data. Stats power the Complaints/Refunds nav
@@ -114,14 +126,17 @@ export function DashboardLayout() {
           ? { text: 'Action needed', cls: 'bg-[var(--destructive)]/10 text-[var(--destructive)]' }
           : { text: `${onboardingPercent}%`, cls: onboardingPercent >= 100 ? 'bg-[var(--success)]/10 text-[var(--success)]' : 'bg-[var(--warning)]/10 text-[var(--warning)]' };
 
-  const brandStatus = brand?.verificationStatus;
-  const brandBadge = !brand
+  // One badge for all brands: set up → rejected → in review → verified
+  const verifiedBrands = brands.filter((b) => b.verificationStatus === 'verified').length;
+  const brandBadge = brands.length === 0
     ? { text: 'Get started', cls: 'bg-[var(--warning)]/10 text-[var(--warning)]' }
-    : brandStatus === 'verified'
-      ? { text: 'Verified', cls: 'bg-[var(--success)]/10 text-[var(--success)]' }
-      : brandStatus === 'rejected'
-        ? { text: 'Action needed', cls: 'bg-[var(--destructive)]/10 text-[var(--destructive)]' }
-        : { text: 'In review', cls: 'bg-[var(--info)]/10 text-[var(--info)]' };
+    : brands.some((b) => b.verificationStatus === 'rejected')
+      ? { text: 'Action needed', cls: 'bg-[var(--destructive)]/10 text-[var(--destructive)]' }
+      : verifiedBrands === brands.length
+        ? { text: brands.length > 1 ? `${verifiedBrands} verified` : 'Verified', cls: 'bg-[var(--success)]/10 text-[var(--success)]' }
+        : brands.every((b) => b.verificationStatus === 'draft')
+          ? { text: 'Finish setup', cls: 'bg-[var(--warning)]/10 text-[var(--warning)]' }
+          : { text: verifiedBrands > 0 ? `${verifiedBrands}/${brands.length} verified` : 'In review', cls: 'bg-[var(--info)]/10 text-[var(--info)]' };
 
   const handleLogout = () => {
     dispatch(logout());
@@ -204,6 +219,11 @@ export function DashboardLayout() {
                       {item.path === '/complaints' && !!stats?.openComplaintsCount && (
                         <span className="ml-auto rounded-full px-2 py-0.5 text-[10px] font-semibold bg-[var(--warning)]/10 text-[var(--warning)]">
                           {stats.openComplaintsCount}
+                        </span>
+                      )}
+                      {item.path === '/support' && !!ticketStats?.awaitingSeller && (
+                        <span className="ml-auto rounded-full px-2 py-0.5 text-[10px] font-semibold bg-[var(--warning)]/10 text-[var(--warning)]">
+                          {ticketStats.awaitingSeller}
                         </span>
                       )}
                       {item.path === '/refunds' && !!stats?.pendingReturnsCount && (

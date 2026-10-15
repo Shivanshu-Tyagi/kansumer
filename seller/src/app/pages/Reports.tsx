@@ -1,8 +1,10 @@
+import { useScreenStats } from '../hooks/useScreenStats';
+import { downloadCsv } from '../utils/downloadCsv';
 import React, { useEffect, useMemo } from 'react';
 import { useDispatch, useSelector } from 'react-redux';
 import { AppDispatch, RootState } from '../store';
 import { fetchProducts } from '../store/slices/productsSlice';
-import { fetchOrders, Order } from '../store/slices/ordersSlice';
+import { fetchOrders, SellerOrder as Order } from '../store/slices/ordersSlice';
 import { fetchRevenueData } from '../store/slices/dashboardSlice';
 import { Card, CardContent, CardHeader, CardTitle } from '../components/ui/card';
 import { DataTable } from '../components/DataTable';
@@ -142,37 +144,29 @@ export function Reports() {
     { key: 'date', label: 'Date' },
   ];
 
-  const exportCsv = () => {
-    if (!transactions.length) {
-      toast.error('There is nothing to export yet');
-      return;
+  // Full export from the server (every order, one row per item) — the table below
+  // only holds the most recent page, so exporting that would silently omit older orders.
+  const [exporting, setExporting] = React.useState(false);
+  const exportCsv = async () => {
+    setExporting(true);
+    try {
+      await downloadCsv('/seller-orders/export', {}, 'orders.csv');
+      toast.success('Report exported');
+    } catch {
+      toast.error('Export failed — please try again');
+    } finally {
+      setExporting(false);
     }
-    const escape = (v: unknown) => `"${String(v ?? '').replace(/"/g, '""')}"`;
-    const header = ['Order Number', 'Customer', 'Units', 'Amount (INR)', 'Status', 'Date'];
-    const lines = transactions.map((t) =>
-      [t.orderNumber, t.customer, t.units, Math.round(t.amount), t.status, t.createdAt ? new Date(t.createdAt).toISOString() : '']
-        .map(escape)
-        .join(','),
-    );
-    const blob = new Blob(['﻿' + [header.map(escape).join(','), ...lines].join('\n')], {
-      type: 'text/csv;charset=utf-8;',
-    });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `seller-report-${new Date().toISOString().slice(0, 10)}.csv`;
-    document.body.appendChild(a);
-    a.click();
-    document.body.removeChild(a);
-    URL.revokeObjectURL(url);
-    toast.success('Report exported');
   };
 
+  // Totals come from the server across ALL of the seller's orders — the list
+  // loaded here is only the most recent page, so summing it under-counts.
+  const sales = useScreenStats<{ grossSales: number; unitsSold: number; totalOrders: number; avgOrderValue: number }>('seller', 'sales', orders);
   const summaryCards = [
-    { label: 'Total Revenue', value: formatINR(summary.totalRevenue), icon: IndianRupee, hint: 'Excludes cancelled & returned orders' },
-    { label: 'Orders', value: summary.totalOrders.toLocaleString('en-IN'), icon: ShoppingCart, hint: 'All orders containing your products' },
-    { label: 'Units Sold', value: summary.unitsSold.toLocaleString('en-IN'), icon: Package, hint: 'Your line items only' },
-    { label: 'Avg. Order Value', value: formatINR(summary.avgOrderValue), icon: TrendingUp, hint: 'Revenue per order' },
+    { label: 'Gross sales', value: sales ? formatINR(sales.grossSales) : '—', icon: IndianRupee, hint: 'Excludes cancelled & returned' },
+    { label: 'Orders', value: sales ? sales.totalOrders.toLocaleString('en-IN') : '—', icon: ShoppingCart, hint: 'All your orders, any status' },
+    { label: 'Units sold', value: sales ? sales.unitsSold.toLocaleString('en-IN') : '—', icon: Package, hint: 'Excludes cancelled & returned' },
+    { label: 'Avg. order value', value: sales ? formatINR(sales.avgOrderValue) : '—', icon: TrendingUp, hint: 'Gross sales per order' },
   ];
 
   return (
@@ -182,9 +176,9 @@ export function Reports() {
           <h1 className="text-3xl font-semibold mb-2">Reports & Analytics</h1>
           <p className="text-muted-foreground">View detailed insights and export reports</p>
         </div>
-        <Button onClick={exportCsv} disabled={!transactions.length}>
+        <Button onClick={exportCsv} disabled={exporting}>
           <Download className="h-4 w-4 mr-2" />
-          Export Report
+          {exporting ? 'Preparing…' : 'Export report'}
         </Button>
       </div>
 
@@ -197,7 +191,7 @@ export function Reports() {
                 <p className="text-sm font-medium text-muted-foreground">{label}</p>
                 <Icon className="h-4 w-4 text-muted-foreground" />
               </div>
-              <p className="mt-2 text-2xl font-semibold">{loading ? '—' : value}</p>
+              <p className="mt-2 text-2xl font-semibold">{value}</p>
               <p className="mt-1 text-xs text-muted-foreground">{hint}</p>
             </CardContent>
           </Card>
@@ -296,7 +290,7 @@ export function Reports() {
         <CardHeader>
           <CardTitle className="flex items-center gap-2">
             <FileText className="h-5 w-5" />
-            Recent Transactions
+            Recent transactions
           </CardTitle>
         </CardHeader>
         <CardContent>

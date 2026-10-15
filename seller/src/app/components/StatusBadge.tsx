@@ -54,6 +54,7 @@ const STATUS_BUCKET: Record<string, Bucket> = {
   'partially refunded': 'warning',
 
   rejected: 'danger',
+  blocked: 'danger',
   cancelled: 'danger',
   canceled: 'danger',
   rto: 'danger',

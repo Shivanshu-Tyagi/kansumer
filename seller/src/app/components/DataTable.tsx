@@ -9,11 +9,16 @@ import {
 } from './ui/table';
 import { Button } from './ui/button';
 import { Checkbox } from './ui/checkbox';
+import { Skeleton } from './ui/skeleton';
 import { ChevronLeft, ChevronRight, Inbox } from 'lucide-react';
+import { SortHead, useSort } from './SortHeader';
 
 interface Column<T> {
   key: string;
   label: string;
+  /** Headers sort by the cell's raw value unless a column opts out or supplies its own comparison value */
+  sortable?: boolean;
+  sortValue?: (row: any) => number | string;
   render?: (value: any, row: T) => React.ReactNode;
 }
 
@@ -50,15 +55,31 @@ export function DataTable<T extends Record<string, any>>({
   const [currentPage, setCurrentPage] = React.useState(1);
   const itemsPerPage = 10;
 
-  const totalPages = Math.ceil(data.length / itemsPerPage);
+  // Sorting happens before paging, so it orders the whole list, not just the visible page
+  const accessors = Object.fromEntries(
+    columns.filter((c) => c.sortable !== false).map((c) => [c.key, c.sortValue || ((row: any) => {
+      const v = row[c.key];
+      if (typeof v === 'number') return v;
+      const asDate = typeof v === 'string' && /\d{4}|\d{1,2}[/-]\d{1,2}/.test(v) ? Date.parse(v) : NaN;
+      return Number.isNaN(asDate) ? String(v ?? '') : asDate;
+    })]),
+  );
+  const { rows: sortedData, sort, toggle } = useSort(data, accessors);
+  const totalPages = Math.ceil(sortedData.length / itemsPerPage);
   const startIndex = (currentPage - 1) * itemsPerPage;
   const endIndex = startIndex + itemsPerPage;
-  const currentData = data.slice(startIndex, endIndex);
+  const currentData = sortedData.slice(startIndex, endIndex);
 
   if (loading) {
     return (
-      <div className="flex items-center justify-center py-16">
-        <div className="animate-spin rounded-full h-6 w-6 border-2 border-border border-t-foreground"></div>
+      <div className="divide-y" aria-busy="true" aria-label="Loading">
+        {Array.from({ length: 6 }).map((_, row) => (
+          <div key={row} className="flex items-center gap-6 px-4 py-4">
+            {columns.map((c, i) => (
+              <Skeleton key={c.key} className={`h-4 ${i === 0 ? 'w-1/4' : 'flex-1'}`} />
+            ))}
+          </div>
+        ))}
       </div>
     );
   }
@@ -106,11 +127,15 @@ export function DataTable<T extends Record<string, any>>({
                   />
                 </TableHead>
               )}
-              {columns.map((column) => (
-                <TableHead key={column.key} className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
-                  {column.label}
-                </TableHead>
-              ))}
+              {columns.map((column) =>
+                column.sortable === false ? (
+                  <TableHead key={column.key} className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+                    {column.label}
+                  </TableHead>
+                ) : (
+                  <SortHead key={column.key} label={column.label} sortKey={column.key} sort={sort} onSort={(k) => { setCurrentPage(1); toggle(k); }} className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground" />
+                ),
+              )}
             </TableRow>
           </TableHeader>
           <TableBody>

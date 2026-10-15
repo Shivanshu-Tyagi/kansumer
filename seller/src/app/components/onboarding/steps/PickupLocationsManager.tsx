@@ -3,6 +3,7 @@ import { Plus, MapPin, Pencil, Trash2, Star, Warehouse, Store, Building, Boxes, 
 import type { LocationActions } from '../StepShell';
 import { FieldGrid } from '../StepShell';
 import { TextField, SelectField } from '../FormField';
+import { usePincodeLookup } from '../../../hooks/usePincodeLookup';
 import { INDIAN_STATES, PICKUP_TYPES } from '../../../data/onboardingConstants';
 import type { SellerProfile, PickupLocation, PickupLocationInput, PickupType } from '../../../types/onboarding';
 import { PATTERNS, checkFormat, required, compact, type FieldErrors } from '../../../utils/onboardingUtils';
@@ -95,23 +96,41 @@ interface PickupLocationsManagerProps {
  * a location required re-entering the onboarding flow (see architecture
  * audit). Same component, same backend endpoints, two entry points.
  */
+const OTHER_GST = '__other';
+const NO_GST = '__none';
+
 export function PickupLocationsManager({ profile, locations, fieldErrors, saving, locked, headerExtra }: PickupLocationsManagerProps) {
   const list = (profile.pickupLocations || []).filter((l) => l.isActive !== false);
   const [open, setOpen] = React.useState(false);
   const [editing, setEditing] = React.useState<PickupLocation | null>(null);
   const [form, setForm] = React.useState<LocForm>(emptyForm());
+  // Fill city and state from the pincode; the state must be one of the listed names
+  const pinTyped = React.useRef(false);
+  const pin = usePincodeLookup(form.pincode, (info) => {
+    if (!pinTyped.current) return; // a saved address keeps its own wording
+    const state = INDIAN_STATES.find((s) => s.toLowerCase() === info.state.toLowerCase());
+    setForm((f) => ({ ...f, city: info.city, state: state || f.state }));
+  });
+
+  // GSTINs the seller already gave us: the one from onboarding, plus any used on other locations
+  const knownGstins = Array.from(new Set([profile.tax?.gstin, ...list.map((l) => l.gstin)].filter(Boolean) as string[]));
+  const [otherGstin, setOtherGstin] = React.useState(false);
+  const gstChoice = otherGstin || (form.gstin && !knownGstins.includes(form.gstin)) ? OTHER_GST : form.gstin || NO_GST;
+
   const [errors, setErrors] = React.useState<FieldErrors>({});
   const [deleting, setDeleting] = React.useState<PickupLocation | null>(null);
   const [busy, setBusy] = React.useState(false);
 
   const startAdd = () => {
     setEditing(null);
-    setForm({ ...emptyForm(), isDefault: list.length === 0, contactPerson: profile.contact?.name || '', mobile: profile.contact?.mobile || '' });
+    setOtherGstin(false);
+    setForm({ ...emptyForm(), isDefault: list.length === 0, contactPerson: profile.contact?.name || '', mobile: profile.contact?.mobile || '', gstin: profile.tax?.gstin || '' });
     setErrors({});
     setOpen(true);
   };
   const startEdit = (l: PickupLocation) => {
     setEditing(l);
+    setOtherGstin(false);
     setForm(fromLocation(l));
     setErrors({});
     setOpen(true);
@@ -141,7 +160,7 @@ export function PickupLocationsManager({ profile, locations, fieldErrors, saving
     e.addressLine1 = required(form.addressLine1);
     e.city = required(form.city);
     e.state = required(form.state);
-    e.pincode = checkFormat(form.pincode, PATTERNS.pincode, 'Enter a valid 6-digit pincode', true);
+    e.pincode = checkFormat(form.pincode, PATTERNS.pincode, 'Enter a valid 6-digit pincode', true) || (pin.status === 'invalid' ? pin.message : pin.status === 'checking' ? 'Checking pincode…' : '');
     e.gstin = checkFormat(form.gstin, PATTERNS.gstin, 'Enter a valid 15-character GSTIN');
     Object.keys(e).forEach((k) => !e[k] && delete e[k]);
     setErrors(e);
@@ -331,10 +350,11 @@ export function PickupLocationsManager({ profile, locations, fieldErrors, saving
                 label="Pincode"
                 required
                 value={form.pincode}
-                onChange={(v) => set('pincode')(v.replace(/\D/g, '').slice(0, 6))}
+                onChange={(v) => { pinTyped.current = true; set('pincode')(v.replace(/\D/g, '').slice(0, 6)); }}
                 inputMode="numeric"
                 maxLength={6}
-                error={err('pincode')}
+                hint={pin.status === 'checking' ? 'Checking pincode…' : pin.status === 'valid' ? 'City and state filled in from the pincode' : undefined}
+                error={err('pincode') || (pin.status === 'invalid' ? pin.message : undefined)}
               />
               <TextField id="loc-city" label="City" required value={form.city} onChange={set('city')} error={err('city')} />
               <SelectField
@@ -348,16 +368,33 @@ export function PickupLocationsManager({ profile, locations, fieldErrors, saving
                 error={err('state')}
               />
             </FieldGrid>
-            <TextField
-              id="loc-gstin"
+            <SelectField
+              id="loc-gstin-select"
               label="GSTIN for this location"
-              uppercase
-              value={form.gstin}
-              onChange={(v) => set('gstin')(v.replace(/[^A-Z0-9]/gi, '').slice(0, 15))}
-              maxLength={15}
+              value={gstChoice}
+              onChange={(v) => {
+                setOtherGstin(v === OTHER_GST);
+                set('gstin')(v === OTHER_GST || v === NO_GST ? '' : v);
+              }}
+              options={[
+                ...knownGstins.map((g) => ({ value: g, label: g === profile.tax?.gstin ? `${g} (your registration)` : g })),
+                { value: OTHER_GST, label: 'A different GSTIN…' },
+                { value: NO_GST, label: 'None' },
+              ]}
               hint="Required if this location is in a different state than your principal GST registration"
-              error={err('gstin')}
+              error={gstChoice === OTHER_GST ? undefined : err('gstin')}
             />
+            {gstChoice === OTHER_GST && (
+              <TextField
+                id="loc-gstin"
+                label="GSTIN"
+                uppercase
+                value={form.gstin}
+                onChange={(v) => set('gstin')(v.replace(/[^A-Z0-9]/gi, '').slice(0, 15))}
+                maxLength={15}
+                error={err('gstin')}
+              />
+            )}
             <label className="flex cursor-pointer items-center gap-2 text-sm">
               <Checkbox checked={form.isDefault} onCheckedChange={(c) => set('isDefault')(!!c)} disabled={!!editing?.isDefault} />
               Set as default pickup location

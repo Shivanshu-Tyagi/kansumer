@@ -2,6 +2,7 @@ const Order = require('../models/Order');
 const SellerOrder = require('../models/SellerOrder');
 const User = require('../models/User');
 const Product = require('../models/Product');
+const { ADMIN: screenStats } = require('../services/screenStatsService');
 
 const getAdminStats = async (req, res, next) => {
   try {
@@ -17,15 +18,16 @@ const getAdminStats = async (req, res, next) => {
         $group: {
           _id: null,
           gmv: { $sum: '$subtotal' },
-          platformCommissionEarned: { $sum: '$commissionAmount' },
         },
       },
     ]);
     const totalRevenue = revenueResult[0]?.gmv || 0;
-    const platformCommissionEarned = revenueResult[0]?.platformCommissionEarned || 0;
 
-    const pendingOrders = await SellerOrder.countDocuments({ status: 'pending' });
-    const completedOrders = await SellerOrder.countDocuments({ status: 'delivered' });
+    // Same meaning as the Orders screen: ORDERS with a sub-order still awaiting
+    // dispatch (pending or processing) / already delivered — not sub-order rows,
+    // and not 'pending' alone, which is why this used to read 85 vs 86 there.
+    const { toDispatch: pendingOrders, delivered: completedOrders } = await screenStats.orders();
+    const deliveredSubOrders = await SellerOrder.countDocuments({ status: 'delivered' });
 
     res.json({
       success: true,
@@ -33,10 +35,10 @@ const getAdminStats = async (req, res, next) => {
         totalUsers,
         totalSellers,
         totalRevenue,
-        platformCommissionEarned,
         totalOrders,
         pendingOrders,
-        completedOrders
+        completedOrders,
+        deliveredSubOrders
       }
     });
   } catch (error) {

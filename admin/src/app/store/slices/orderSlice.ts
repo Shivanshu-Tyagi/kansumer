@@ -8,6 +8,11 @@ interface SellerOrderSummary {
   items: any[];
   trackingId?: string;
   courierName?: string;
+  awb?: string;
+  trackingUrl?: string;
+  shippedAt?: string;
+  deliveredAt?: string;
+  pickupLocationName?: string | null;
 }
 
 export interface Order {

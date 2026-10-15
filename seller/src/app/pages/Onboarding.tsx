@@ -23,6 +23,7 @@ import { BusinessStep } from '../components/onboarding/steps/BusinessStep';
 import { TaxStep } from '../components/onboarding/steps/TaxStep';
 import { AddressStep } from '../components/onboarding/steps/AddressStep';
 import { PickupLocationsStep } from '../components/onboarding/steps/PickupLocationsStep';
+import { BrandsStep } from '../components/onboarding/steps/BrandsStep';
 import { BankStep } from '../components/onboarding/steps/BankStep';
 import { DocumentsStep } from '../components/onboarding/steps/DocumentsStep';
 import { GrievanceStep } from '../components/onboarding/steps/GrievanceStep';
@@ -38,6 +39,7 @@ const STEP_COMPONENTS: Record<StepKey, React.ComponentType<StepProps>> = {
   tax: TaxStep,
   registeredAddress: AddressStep,
   pickupLocations: PickupLocationsStep,
+  brands: BrandsStep,
   bank: BankStep,
   documents: DocumentsStep,
   grievanceOfficer: GrievanceStep,

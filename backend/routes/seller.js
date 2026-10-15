@@ -5,6 +5,7 @@ const router = express.Router();
 const { authenticate, authorize, optionalAuth } = require('../middleware/auth');
 const { validate } = require('../middleware/validation');
 const { uploadDocument, storeDocument } = require('../middleware/documentUpload');
+const { upload: brandImage, resizeImage: resizeBrandImage } = require('../middleware/uploadMiddleware');
 const {
   updateProfileSchema,
   pickupLocationSchema,
@@ -88,6 +89,26 @@ router.get('/performance', ...sellerOnly, async (req, res, next) => {
 /* (see controllers/brandController.js). Can be started any time,      */
 /* but products require both this AND seller approval (§00/§04 spec).  */
 /* ------------------------------------------------------------------ */
+router.get('/brands', ...sellerOnly, brandController.listMyBrands);
+router.post('/brands', ...sellerOnly, brandController.createMyBrand);
+router.put('/brands/:id', ...sellerOnly, brandController.updateMyBrand);
+router.delete('/brands/:id', ...sellerOnly, brandController.deleteMyBrand);
+router.get('/brands/:id', ...sellerOnly, brandController.getMyBrandById);
+router.post('/brands/:id/submit', ...sellerOnly, brandController.submitMyBrand);
+// Brand proof documents are private (served only to the owner and admin, like KYC documents)
+const BRAND_DOC_TYPES = ['trademarkCertificate', 'authorisationLetter', 'purchaseInvoice', 'proofPhoto'];
+router.post(
+  '/brands/:id/documents',
+  ...sellerOnly,
+  (req, res, next) => { req.allowedDocumentTypes = BRAND_DOC_TYPES; next(); },
+  uploadDocument.single('document'),
+  storeDocument,
+  brandController.uploadMyBrandDocument,
+);
+router.delete('/brands/:id/documents/:type', ...sellerOnly, brandController.deleteMyBrandDocument);
+// The logo is shown on the storefront, so it is a normal public image
+router.post('/brands/:id/logo', ...sellerOnly, brandImage.single('image'), resizeBrandImage, brandController.uploadMyBrandLogo);
+// older single-brand endpoints (first brand), kept for existing clients
 router.get('/brand', ...sellerOnly, brandController.getMyBrand);
 router.put('/brand', ...sellerOnly, brandController.upsertMyBrand);
 
@@ -162,9 +183,9 @@ router.get('/stats', ...sellerOnly, async (req, res, next) => {
     const totalOrders = sellerOrders.length;
     const pendingOrders = sellerOrders.filter((o) => o.status === 'pending').length;
 
-    // Revenue excludes cancelled sub-orders and is net of platform commission
-    // (payableAmount), i.e. what actually settles to this seller.
-    const active = sellerOrders.filter((o) => o.status !== 'cancelled');
+    // Net earnings: what settles to this seller (payableAmount) for sub-orders that are still real sales. Cancelled, returned
+    // and RTO are excluded, matching the gross figure on the Reports screen.
+    const active = sellerOrders.filter((o) => !['cancelled', 'returned', 'rto'].includes(o.status));
     const totalRevenue = active.reduce((sum, o) => sum + o.payableAmount, 0);
 
     const lowStockProducts = await Product.countDocuments({

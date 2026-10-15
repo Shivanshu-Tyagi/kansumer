@@ -6,6 +6,7 @@ const SellerProfile = require('../models/SellerProfile');
 const shippingService = require('./shippingService');
 const orderService = require('./orderService');
 const settlementService = require('./settlementService');
+const { escapeRegex } = require('../utils/helpers');
 
 const httpError = (message, status) => {
   const err = new Error(message);
@@ -47,22 +48,117 @@ const withDispatchOverdue = (sellerOrder) => {
 
 const withDispatchOverdueMany = (sellerOrders) => sellerOrders.map(withDispatchOverdue);
 
-const getMine = async (sellerId, query = {}) => {
-  const { page = 1, limit = 20, status } = query;
-  const filter = { seller: sellerId };
-  if (status) filter.status = status;
+// "status" may be one status or a comma-separated group (the Orders screen's
+// "In transit" tile = shipped,in_transit,out_for_delivery). Anything that isn't
+// a real status is dropped, so user input never reaches the query as-is.
+const statusFilter = (raw) => {
+  const valid = SellerOrder.schema.path('status').enumValues;
+  const list = String(raw || '').split(',').map((x) => x.trim()).filter((x) => valid.includes(x));
+  if (!list.length) return undefined;
+  return list.length === 1 ? list[0] : { $in: list };
+};
 
-  const total = await SellerOrder.countDocuments(filter);
-  const sellerOrders = await SellerOrder.find(filter)
+// Sortable columns of the seller Orders screen. Two kinds:
+//  - stored on the sub-order itself  → plain index-friendly sort
+//  - derived (order number / customer live on the parent Order, item count is
+//    summed, status sorts by workflow position not alphabet) → aggregate that
+//    sorts the whole result set, then loads full documents for just this page.
+// Sorting must happen server-side: the screen only ever holds one page, so a
+// client-side sort would only reorder those rows.
+const STATUS_FLOW = ['pending', 'processing', 'shipped', 'in_transit', 'out_for_delivery', 'delivered', 'failed_delivery', 'rto', 'returned', 'cancelled'];
+const DIRECT_SORTS = { createdAt: 'createdAt', payableAmount: 'payableAmount' };
+const DERIVED_SORTS = { orderNumber: '_orderNumber', customer: '_customer', items: '_units', status: '_rank' };
+
+const sortedPage = async (filter, sortBy, sortOrder, page, limit) => {
+  const dir = sortOrder === 'asc' ? 1 : -1;
+  const skip = (page - 1) * limit;
+
+  if (Object.prototype.hasOwnProperty.call(DERIVED_SORTS, sortBy)) {
+    const ids = await SellerOrder.aggregate([
+      { $match: filter },
+      { $lookup: { from: Order.collection.name, localField: 'order', foreignField: '_id', as: '_o' } },
+      {
+        $addFields: {
+          _orderNumber: { $ifNull: [{ $arrayElemAt: ['$_o.orderNumber', 0] }, ''] },
+          _customer: { $toLower: { $ifNull: [{ $arrayElemAt: ['$_o.shippingAddress.name', 0] }, ''] } },
+          _units: { $sum: '$items.quantity' },
+          _rank: { $indexOfArray: [STATUS_FLOW, '$status'] },
+        },
+      },
+      // _id as the tie-breaker keeps page boundaries stable between requests
+      { $sort: { [DERIVED_SORTS[sortBy]]: dir, createdAt: -1, _id: -1 } },
+      { $skip: skip },
+      { $limit: limit },
+      { $project: { _id: 1 } },
+    ]);
+    const order = ids.map((d) => String(d._id));
+    const docs = await SellerOrder.find({ _id: { $in: order } }).populate(ORDER_POPULATE);
+    return docs.sort((a, b) => order.indexOf(String(a._id)) - order.indexOf(String(b._id)));
+  }
+
+  const field = Object.prototype.hasOwnProperty.call(DIRECT_SORTS, sortBy) ? DIRECT_SORTS[sortBy] : 'createdAt';
+  return SellerOrder.find(filter)
     .populate(ORDER_POPULATE)
-    .sort({ createdAt: -1 })
-    .skip((page - 1) * limit)
-    .limit(parseInt(limit));
+    .sort({ [field]: dir, _id: -1 })
+    .skip(skip)
+    .limit(limit);
+};
+
+const getMine = async (sellerId, query = {}) => {
+  const { page = 1, limit = 20, status, search } = query;
+  const filter = { seller: sellerId };
+  const st = statusFilter(status);
+  if (st) filter.status = st;
+
+  // Search by order number or the customer's name on the shipping address
+  const term = typeof search === 'string' ? search.trim().slice(0, 60) : '';
+  if (term) {
+    const safe = escapeRegex(term);
+    filter.order = {
+      $in: await Order.find({ $or: [{ orderNumber: { $regex: safe, $options: 'i' } }, { 'shippingAddress.name': { $regex: safe, $options: 'i' } }] }).distinct('_id'),
+    };
+  }
+
+  const pageNum = Math.max(1, parseInt(page) || 1);
+  const limitNum = Math.min(100, Math.max(1, parseInt(limit) || 20));
+  const total = await SellerOrder.countDocuments(filter);
+  const sellerOrders = await sortedPage(filter, query.sortBy, query.sortOrder, pageNum, limitNum);
 
   return {
     sellerOrders: withDispatchOverdueMany(sellerOrders),
-    pagination: { total, page: parseInt(page), pages: Math.ceil(total / limit), limit: parseInt(limit) },
+    pagination: { total, page: pageNum, pages: Math.ceil(total / limitNum), limit: limitNum },
   };
+};
+
+/** Flat CSV rows for a seller's own orders: one row per item line, order-level columns repeated. */
+const exportMine = async (sellerId, query = {}) => {
+  const filter = { seller: sellerId };
+  const st = statusFilter(query.status);
+  if (st) filter.status = st;
+  const sellerOrders = await SellerOrder.find(filter)
+    .populate(ORDER_POPULATE)
+    .sort({ createdAt: -1 })
+    .limit(10000)
+    .lean();
+
+  const headers = [
+    'Order number', 'Order date', 'Status', 'Customer', 'Phone', 'Email', 'Address', 'City', 'State', 'PIN', 'Payment method', 'Payment status',
+    'Product', 'SKU', 'Variant', 'Qty', 'Unit price', 'Line total',
+    'Order subtotal', 'Payable to you',
+    'Courier', 'AWB', 'Shipped', 'Delivered',
+  ];
+  const rows = [];
+  for (const so of sellerOrders) {
+    const o = so.order || {};
+    const a = o.shippingAddress || {};
+    const u = o.userId || {};
+    const base = [o.orderNumber, o.createdAt, so.status, a.name || u.name, a.phone || u.phone, u.email, a.street, a.city, a.state, a.zipCode, o.paymentMethod, o.paymentStatus];
+    const tail = [so.subtotal, so.payableAmount, so.courierName, so.awb, so.shippedAt, so.deliveredAt];
+    for (const it of so.items) {
+      rows.push([...base, it.productTitle, it.sku, it.variantLabel, it.quantity, it.price, it.total, ...tail]);
+    }
+  }
+  return { headers, rows };
 };
 
 // Read-only — never reuse this for a mutation (see loadForActor for that).
@@ -326,6 +422,7 @@ const trackByShipmentId = async (shipmentId, actor) => {
 
 module.exports = {
   getMine,
+  exportMine,
   getOne,
   updateStatus,
   applyCourierStatus,
