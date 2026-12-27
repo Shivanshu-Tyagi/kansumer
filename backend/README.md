@@ -146,8 +146,9 @@ don't own, and admins acting on a seller's behalf must name both `sellerId` and 
 ### Orders
 A checkout can span several sellers. `POST /api/orders` creates one parent `Order` (payment, shipping
 address, totals) plus one `SellerOrder` per seller in the cart — each with its own status, shipment,
-commission and payable amount (commission % is stamped at creation from `/api/settings`, so a later rate
-change never rewrites past orders). Fulfilment happens per seller sub-order (below); the parent order is
+subtotal and payable amount. The platform charges sellers 0% commission: `payableAmount` is the seller's
+item subtotal with no platform deduction (the platform's revenue is the buyer shipping fee, which stays on
+the parent `Order` as `shippingCost`). Fulfilment happens per seller sub-order (below); the parent order is
 read-only for status — its `orderStatus` in API responses is computed as the least-progressed of its
 non-cancelled sub-orders ("delivered" only once every seller's part is delivered), or `cancelled` only when
 every sub-order is cancelled.
@@ -228,8 +229,9 @@ never inferred from a courier status. Pickup progression is currently advanced m
 admin), not webhook-driven like forward shipments (see Shipping webhook above) — a reasonable next step,
 not yet built.
 
-The refund itself is platform-controlled, not the seller's call, and reverses the seller's ledger net of
-commission (a refunded sale never earned the platform its cut either) — see Settlement above. Stock is only
+The refund itself is platform-controlled, not the seller's call. The refund amount is the sub-order's
+`payableAmount`; if the sale was already accrued, a negative `refund` ledger entry for that amount reverses
+it — see Settlement above. Stock is only
 restored if the inspection passed; a failed inspection needs `override: true` from admin to still refund.
 The parent `Order.paymentStatus` rolls up too: `partially_refunded` once at least one (but not all) of its
 sellerOrders has refunded, `refunded` once every one of them has (see `returnService.syncOrderPaymentStatus`)
@@ -298,19 +300,22 @@ product already saved is a no-op rather than a duplicate entry.
 - `DELETE /api/wishlist/:productId` - Remove a saved product (customer)
 
 ### Platform Settings (admin)
-- `GET /api/settings` - Current business rules: `commissionPercent` (default 2%), `settlementCycleDays` (default 14), `complaintSlaHours` (default 48), `returnResponseHours` (default 48), `slaViolationsBeforeAdminAlert` (default 3), `slaViolationsBeforeFlag` (default 5)
-- `PUT /api/settings` - `{ commissionPercent?, settlementCycleDays?, complaintSlaHours?, returnResponseHours?, slaViolationsBeforeAdminAlert?, slaViolationsBeforeFlag? }` — commission takes effect on orders placed after the change; existing `SellerOrder`s keep the rate they were created with. The two SLA-violation thresholds only affect the next hourly sweep, never past violations already counted.
+- `GET /api/settings` - Current business rules (admin): `settlementCycleDays` (default 14), `ticketFirstResponseHours` (default 24), `complaintSlaHours` (default 48), `returnResponseHours` (default 48), `refundResponseHours` (default 72), `slaViolationsBeforeAdminAlert` (default 3), `slaViolationsBeforeFlag` (default 5), `supportEmail` (default empty). There is no commission setting: the platform charges sellers 0%.
+- `GET /api/settings/public` - `{ supportEmail }` only, for the storefront's Contact / Terms / Privacy pages (no auth)
+- `PUT /api/settings` - `{ settlementCycleDays?, ticketFirstResponseHours?, complaintSlaHours?, returnResponseHours?, refundResponseHours?, slaViolationsBeforeAdminAlert?, slaViolationsBeforeFlag?, supportEmail? }` (admin). The two SLA-violation thresholds only affect the next hourly sweep, never past violations already counted.
 
 ### Settlement
 A `SellerOrder` accrues to its seller's ledger the moment it's marked `delivered` (never at checkout — a
-cancelled order never accrues): a `sale` entry (+subtotal) and a `commission` entry (-commissionAmount),
-both immutable (`SettlementLedgerEntry` is append-only; corrections are new offsetting entries, never edits).
+cancelled order never accrues): a single `sale` entry for +subtotal. There is no commission deduction (0%
+commission); the `commission` ledger type is no longer posted and stays in the enum only so entries written
+before commission was removed still load. Entries are immutable (`SettlementLedgerEntry` is append-only;
+corrections are new offsetting entries, never edits).
 Money sits for `settlementCycleDays` after delivery (a holdback for returns/disputes) before an admin-triggered
 cycle sweeps it into a `Payout`. There's no live payment aggregator wired up yet, so a `Payout` is created
 `pending` and an admin confirms the actual bank transfer manually.
 
 **Double-processing protection.** A unique index on `SettlementLedgerEntry{sellerOrder, type}` means a
-sellerOrder can only ever post one `sale`, one `commission`, one `refund` — accrual and refund posting are
+sellerOrder can only ever post one `sale` and one `refund` — accrual and refund posting are
 both wrapped in a transaction and treat a duplicate-key error as "already done," not a failure, so retrying
 either (e.g. re-saving a status) is always safe. `runSettlementCycle` claims each seller's entries into a
 `Payout` inside its own transaction (create the `Payout`, then `updateMany` the entries with a `payout: null`
@@ -323,7 +328,7 @@ concurrent requests marking the same sub-order `delivered` or `cancelled` cannot
 restock side effect; the loser sees its change was already made and returns the current state instead.
 
 - `GET /api/seller/settlement` - My ledger entries + payout history + summary (seller)
-- `GET /api/admin/settlements` - Every seller's running balance: sales, commission, pending payable (admin)
+- `GET /api/admin/settlements` - Every seller's running balance: total sales, pending payable (admin)
 - `POST /api/admin/settlements/run` - Sweep everything past the holdback window into payouts (admin)
 - `GET /api/admin/settlements/payouts` - List all payouts (admin)
 - `PATCH /api/admin/settlements/payouts/:id/mark-paid` - `{ referenceId? }` — confirm a manual bank transfer (admin)
@@ -365,7 +370,7 @@ doesn't require re-entering the onboarding wizard.
 
 **Fulfillment location on an order.** `orderService.createOrder` stamps each new `SellerOrder` with that
 seller's *default* pickup location at the moment of creation (`pickupLocationId`/`pickupLocationName`,
-snapshotted the same way `commissionPercent` is — a later rename/delete of the location doesn't change past
+snapshotted at creation — a later rename/delete of the location doesn't change past
 orders). This does **not** mean per-location inventory exists: `Product.stock` is one global number for the
 seller's whole catalog regardless of how many pickup locations they have; this field only records where a
 shipment physically originates from. Which location an order ships from is re-selectable up until shipment
