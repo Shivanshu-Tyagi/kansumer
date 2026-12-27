@@ -1,6 +1,8 @@
 module.exports = {
   testEnvironment: 'node',
   setupFiles: ['<rootDir>/tests/setupEnv.js'],
+  // One test server per file, bound to 127.0.0.1 (see tests/helpers/request.js)
+  setupFilesAfterEnv: ['<rootDir>/tests/helpers/server.js'],
   testMatch: ['<rootDir>/tests/**/*.test.js'],
   testTimeout: 20000,
   // Integration tests share one real MongoDB connection per file (see

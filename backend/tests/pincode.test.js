@@ -1,4 +1,4 @@
-const request = require('supertest');
+const request = require('./helpers/request');
 const axios = require('axios');
 const app = require('../index');
 const pincodeService = require('../services/pincodeService');
