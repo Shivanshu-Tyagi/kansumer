@@ -1,4 +1,4 @@
-const request = require('supertest');
+const request = require('./helpers/request');
 const sharp = require('sharp');
 const app = require('../index');
 const db = require('./helpers/db');

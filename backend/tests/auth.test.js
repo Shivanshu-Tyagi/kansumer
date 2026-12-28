@@ -1,4 +1,4 @@
-const request = require('supertest');
+const request = require('./helpers/request');
 const app = require('../index');
 const db = require('./helpers/db');
 const { createCustomer, unique } = require('./helpers/factories');
